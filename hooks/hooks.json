@@ -91,6 +91,16 @@
           }
         ],
         "matcher": "Agent|Task|Workflow"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" artefacts; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — la garde des artefacts ne juge pas : la publication part sans relecture des anciens. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 1",
+            "timeout": 10
+          }
+        ],
+        "matcher": "Artifact"
       }
     ],
     "PostToolUse": [
@@ -133,6 +143,16 @@
           }
         ],
         "matcher": "Bash|Read|Grep"
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" artefacts-releve; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — cet artefact n'entre pas au registre de l'agent. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 1",
+            "timeout": 10
+          }
+        ],
+        "matcher": "Artifact"
       }
     ],
     "Stop": [

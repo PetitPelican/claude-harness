@@ -44,6 +44,8 @@ TABLE = {
     "laissez-passer": ("production", "laissez_passer", "code"),
     "coffre":        ("coffre", "main", "stdin"),
     "coffre-temoin": ("coffre", "temoin", "stdin"),
+    "artefacts":     ("artefacts", "main", "stdin"),
+    "artefacts-releve": ("artefacts", "apres", "stdin"),
     "taches":        ("taches", "main", "stdin"),
     "sous-agent":    ("sous_agent", "main", "stdin"),
     "laissez-passer-lot": ("sous_agent", "laissez_passer", "code"),
@@ -111,6 +113,8 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
   attente   Stop — ce qui attend le commanditaire, et les gardes
   briefing  SessionStart/UserPromptSubmit — le briefing d'entrée
   projets   UserPromptSubmit — un expert, plusieurs projets : fiche, carnet, bascule
+  artefacts PreToolUse/Artifact — reprendre un artefact plutôt qu'en créer un neuf
+  artefacts-releve PostToolUse/Artifact — inscrit les artefacts publiés au registre de l'agent
   carnet    lecture du carnet d'équipe (JSON, pour comparer)
   equipe-amorce  crée le carnet d'équipe — appelé UNE fois, à la conversion
   garde-commande PreToolUse/Bash, PowerShell — UN Python pour les gardes des commandes :
