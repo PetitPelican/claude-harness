@@ -149,7 +149,7 @@ flowchart TD
     B1 --> Q([L'humain écrit un message])
     Q --> B2[briefing]
     B2 --> W{L'agent travaille}
-    W -->|va lancer une commande| MG[mind-guard]
+    W -->|va lancer une commande| MG[garde-commande]
     MG -->|autorise| EX[la commande s'exécute]
     MG -->|refuse| W
     EX --> J[journal]
@@ -164,12 +164,28 @@ flowchart TD
 |---|---|---|
 | démarrage de session | `briefing` | sert l'état du projet : où on en est, ce qui attend une décision |
 | chaque message | `briefing` | idem, mais muet en régime établi — il ne se répète pas |
-| avant une commande shell | `mind-guard` | peut **refuser** la commande |
+| avant une commande shell | `garde-commande` | peut **refuser** la commande (mémoire, Production, coffre, consignes) ou demander le clic de l'humain (envoi) |
 | après une commande shell | `journal` | note ce qui a été enregistré |
 | après une commande shell | `compteur d'usage` | note qu'une note de mémoire a été lue |
 | après une lecture de fichier | `compteur d'usage` | idem, par l'autre porte |
 | refus du mode auto | `refus-auto` | note le refus ; la fin de tour le rappelle (voir B17) |
 | fin de tour | `attente` | les dix-sept gardes |
+
+**Une seule garde par commande shell (0.19.22).** Jusqu'à 0.19.21, chaque commande
+Bash lançait cinq hooks — `mind-guard`, `production`, `coffre`, `consignes`, `envoi` —,
+donc cinq Python. Sur une machine chargée, les cinq dépassaient leur délai ensemble,
+et Claude Code laissait la commande passer sans contrôle. `garde-commande` lance
+Python une fois et appelle les cinq dans cet ordre (PowerShell : `production` puis
+`envoi`) ; la première qui décide l'emporte, avec la sortie exacte qu'elle aurait
+rendue seule. Une garde qui plante ne fait pas taire les suivantes. Les gardes
+séparées restent appelables (`harnais coffre`, …), pour les tests et le banc ; sur
+Read, Grep et l'édition, le coffre et le verrou des consignes gardent leur hook.
+
+Le délai : **30 s** pour Claude Code. Au-delà, Claude Code ne bloque rien — un avis,
+et la commande passe : aucun réglage du hook ne change ça. D'où une montre interne :
+une fois Python démarré, si le jugement n'a pas rendu en **20 s**, la garde refuse
+elle-même et dit pourquoi. Il reste 10 s pour démarrer `sh` et Python ; seul un
+démarrage plus lent que 30 s laisse encore passer une commande sans contrôle.
 
 **Le code de sortie est tout le pouvoir du dispositif :**
 

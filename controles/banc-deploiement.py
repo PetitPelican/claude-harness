@@ -172,9 +172,25 @@ def main(args):
     branche = lambda ev, sous, outils: any(
         sous + ";" in h["command"] and all(o in g.get("matcher", "").split("|") for o in outils)
         for g in crochets.get(ev, []) for h in g.get("hooks", []))
-    note(branche("PreToolUse", " coffre", ("Bash", "Read", "Grep"))
+    # 0.19.22 : sur Bash, le coffre passe par la garde des commandes (un seul Python).
+    note(branche("PreToolUse", " coffre", ("Read", "Grep"))
+         and branche("PreToolUse", " garde-commande", ("Bash", "PowerShell"))
          and branche("PostToolUse", " coffre-temoin", ("Bash", "Read", "Grep")),
-         "coffre : garde et témoin câblés sur Bash, Read et Grep")
+         "coffre : garde câblée sur Read et Grep, et sur Bash par la garde des commandes ; "
+         "témoin sur les trois")
+
+    # La garde des commandes (0.19.22) : ce que les gardes seules refusent, elle le refuse.
+    def unique(sous, d, cmd):
+        return hook(env, sous, d, {"tool_name": "Bash", "tool_input": {"command": cmd}})[1]
+    po = j(x, "agents", "PO")
+    for sous, cmd in (("production", "git -C code push origin main"),
+                      ("coffre", "doppler secrets set CLE=x"),
+                      ("consignes", "echo x >> CLAUDE.md")):
+        seule = unique(sous, po, cmd)
+        note(refuse(seule) and unique("garde-commande", po, cmd) == seule,
+             "garde des commandes : le refus de %s, à l'identique" % sous)
+    note(unique("garde-commande", po, "git status") == "",
+         "témoin : une commande neutre passe la garde des commandes sans un mot")
 
     ko = [q for ok, q in resultats if not ok]
     sys.stdout.write("\n%d vérification(s), %d en échec\n" % (len(resultats), len(ko)))

@@ -315,6 +315,39 @@ class Equipe(unittest.TestCase):
         # TÉMOIN : la copie principale n'est jamais en retard sur elle-même.
         self.assertNotIn("retard", self.compose(os.path.join(self.x, "agents", "OPS"))[2])
 
+    def test_les_reponses_de_l_humain_s_annoncent_a_qui_les_a_demandees(self):
+        """28/11 (demande d'un agent QA) : `HARNAIS_REPONSES` nomme, depuis le projet, le dossier où la page
+        de l'humain dépose ses réponses ; `traitees/` est l'archive."""
+        boite = os.path.join(self.x, "shared", "reponses")
+        os.makedirs(os.path.join(boite, "traitees"))
+        _ecrire(os.path.join(boite, "traitees", "vieille.json"), "{}")
+        _ecrire(os.path.join(boite, "brouillon.txt"), "x")
+        ancien = os.environ.get("HARNAIS_REPONSES")
+        os.environ["HARNAIS_REPONSES"] = "shared/reponses"
+        try:
+            b = self.compose(self.po)[2]
+            self.assertNotIn("réponse(s) de l'humain", b, "TÉMOIN : l'archive et un non-JSON ne comptent pas")
+            _ecrire(os.path.join(boite, "q-1.json"), "{}")
+            _ecrire(os.path.join(boite, "q-2.json"), "{}")
+            b = self.compose(self.po)[2]
+            self.assertIn("2 réponse(s) de l'humain à lire", b)
+            # en tête : juste après les attentes, avant tout le reste
+            lignes = b.split("\n")
+            i = [n for n, x in enumerate(lignes) if "réponse(s) de l'humain" in x][0]
+            self.assertTrue(lignes[i - 1].startswith(("attente:", "         ")), lignes[i - 1])
+            os.remove(os.path.join(boite, "q-1.json"))
+            os.remove(os.path.join(boite, "q-2.json"))
+            self.assertNotIn("réponse(s) de l'humain", self.compose(self.po)[2], "TÉMOIN : retirées, la ligne part")
+            del os.environ["HARNAIS_REPONSES"]
+            _ecrire(os.path.join(boite, "q-3.json"), "{}")
+            self.assertNotIn("réponse(s) de l'humain", self.compose(self.po)[2],
+                             "TÉMOIN : sans le réglage, un autre agent du projet n'en voit rien")
+        finally:
+            if ancien is None:
+                os.environ.pop("HARNAIS_REPONSES", None)
+            else:
+                os.environ["HARNAIS_REPONSES"] = ancien
+
 
 if __name__ == "__main__":
     unittest.main()

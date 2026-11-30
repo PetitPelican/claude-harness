@@ -1,5 +1,5 @@
-controles: verdict du 2026-11-26 16:15
-source: py=bd93fa1184569e61655487c12acc33f03be0ef59 hooks=6e87c8c8cb08bb9a32c54256db40423cc5b387ac skills=cd5ec4310704399acc5034419f953c604b5fdc4a
+controles: verdict du 2026-11-28 17:16
+source: py=0978abf0e36a57412e93de84bcf55235d9652917 hooks=6e87c8c8cb08bb9a32c54256db40423cc5b387ac skills=cd5ec4310704399acc5034419f953c604b5fdc4a
 ecarts: 0 sur 28
 binaire livre: OK
 temoins du lanceur: OK

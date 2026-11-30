@@ -13,7 +13,7 @@ import sys
 
 MINIMUM = (3, 9)
 # Les hooks qui REFUSENT quand ils sont absents rendent 2 ; tous les autres 1.
-_REFUSE = ("mind-guard", "consignes", "production", "coffre", "sous-agent")
+_REFUSE = ("mind-guard", "consignes", "production", "coffre", "sous-agent", "garde-commande")
 
 
 def _trop_vieux(sous):
@@ -29,7 +29,9 @@ def _trop_vieux(sous):
 #   stdin : la charge JSON du hook, lue sur l'entrée standard, passée en texte
 #   args  : la liste des arguments, sans le nom de la sous-commande
 #   code  : comme `args`, mais la fonction rend le code de sortie
+#   stdin-code : comme `stdin`, mais la fonction rend le code de sortie
 TABLE = {
+    "garde-commande": ("garde_commande", "main", "stdin-code"),
     "usage":         ("usage", "main", "stdin"),
     "refus-auto":    ("refus_auto", "main", "stdin"),
     "journal":       ("journal", "main", "stdin"),
@@ -109,6 +111,9 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
   briefing  SessionStart/UserPromptSubmit — le briefing d'entrée
   carnet    lecture du carnet d'équipe (JSON, pour comparer)
   equipe-amorce  crée le carnet d'équipe — appelé UNE fois, à la conversion
+  garde-commande PreToolUse/Bash, PowerShell — UN Python pour les gardes des commandes :
+               mind-guard, production, coffre, consignes, envoi, dans cet ordre ;
+               le premier refus l'emporte ; refuse lui-même au-delà de 20 s (0.19.22)
   mind-guard PreToolUse/Bash — garde les faits du projet et la déclaration d'état
   consignes  PreToolUse — seuls le CTO, Harness et Archi écrivent un CLAUDE.md (14/10, 18/11)
   production PreToolUse/Bash — rien ne part en Production sans laissez-passer (0.19)
@@ -190,7 +195,7 @@ def main(argv):
     try:
         module = __import__(nom_module)
         fonction = getattr(module, nom_fonction)
-        if facon == "stdin":
+        if facon in ("stdin", "stdin-code"):
             try:
                 texte = sys.stdin.read()
             except (OSError, UnicodeDecodeError):
@@ -209,7 +214,7 @@ def main(argv):
                          "Le garde n'a pas jugé.\n" % (sous, type(e).__name__, e,
                                                       ou.filename.rsplit("/", 1)[-1], ou.lineno))
         return 1
-    return rendu if (facon == "code" and isinstance(rendu, int)) else 0
+    return rendu if (facon in ("code", "stdin-code") and isinstance(rendu, int)) else 0
 
 
 if __name__ == "__main__":

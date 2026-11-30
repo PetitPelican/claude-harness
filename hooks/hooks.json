@@ -27,18 +27,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" mind-guard; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — le garde ne juge pas : on refuse la commande plutot que de la laisser passer. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 2",
-            "timeout": 20
-          }
-        ],
-        "matcher": "Bash"
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" production; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — le garde de la Production ne juge pas : on refuse la commande plutot que de la laisser passer. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 2",
-            "timeout": 20
+            "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" garde-commande; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — la garde des commandes (memoire, Production, coffre, consignes, envois) ne juge pas : on refuse la commande plutot que de la laisser passer. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 2",
+            "timeout": 30
           }
         ],
         "matcher": "Bash|PowerShell"
@@ -51,7 +41,7 @@
             "timeout": 10
           }
         ],
-        "matcher": "Bash|Read|Grep"
+        "matcher": "Read|Grep"
       },
       {
         "hooks": [
@@ -61,7 +51,7 @@
             "timeout": 10
           }
         ],
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash"
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit"
       },
       {
         "hooks": [
@@ -82,16 +72,6 @@
           }
         ],
         "matcher": "AskUserQuestion"
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" envoi; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — le garde des envois ne juge pas : un push ou un merge suit les seuls reglages de l'agent. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 1",
-            "timeout": 20
-          }
-        ],
-        "matcher": "Bash|PowerShell"
       },
       {
         "hooks": [

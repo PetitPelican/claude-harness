@@ -33,7 +33,7 @@ racine=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
 sous="$1"
 code=1
 # Les gardes qui REFUSENT quand le paquet ne peut pas juger (main.py, _REFUSE).
-case "$sous" in mind-guard|consignes|production|coffre) code=2 ;; esac
+case "$sous" in mind-guard|consignes|production|coffre|garde-commande) code=2 ;; esac
 
 python_ok() {   # python_ok <chemin> : existe, et n'est pas le relais du Store
   case "$1" in *WindowsApps*|"") return 1 ;; esac

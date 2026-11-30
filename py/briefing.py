@@ -810,6 +810,31 @@ def prefixe_affiche(ou, ancre, defaut):
     return defaut
 
 
+def reponses(r, ancre):
+    """« N réponse(s) de l'humain à lire » : le dossier où une page dépose ses réponses.
+
+    Demandé par une équipe le 28/11/2026 : le guichet des questions lit, à chaque tour, les
+    réponses que l'humain a données depuis son tableau de bord. RÉGLAGE PAR AGENT, éteint
+    par défaut : `HARNAIS_REPONSES` nomme le dossier, relatif au projet. Seuls comptent les
+    `.json` posés directement dedans ; `traitees/` est l'archive. Zéro réponse : rien, pas
+    de ligne vide qui se lirait comme un oubli. Les autres agents du projet ne posent pas
+    le réglage et n'en voient rien.
+    """
+    rel = os.environ.get("HARNAIS_REPONSES", "").strip()
+    if not rel:
+        return None
+    d = os.path.join(ancre, rel)
+    try:
+        n = sum(1 for x in os.listdir(d)
+                if x.endswith(".json") and os.path.isfile(os.path.join(d, x)))
+    except OSError:
+        return None
+    if n == 0:
+        return None
+    return "réponse: %d réponse(s) de l'humain à lire dans %s — les appliquer, puis les ranger dans traitees/" % (
+        n, socle.chemin_affiche(r, d))
+
+
 def compose(r, projet, session):
     """Le briefing. `r` est le dossier de l'agent, `projet` celui qui porte le
     `.fact/` — le même en mono, `None` avant migration."""
@@ -890,6 +915,10 @@ def compose(r, projet, session):
         # Mesuré le 10/09/2026 sur un projet neuf converti en équipe.
         l.append("attente: aucune tâche `@<qui>` ouverte dans %s"
                  % socle.chemin_affiche(r, os.path.join(md, "todo.md")))
+
+    rp = reponses(r, projet if projet is not None else r)
+    if rp is not None:
+        l.append(rp)
 
     # LA CIBLE, AU-DESSUS DE TOUT LE RESTE DU PROJET : d'abord ce qui attend
     # le commanditaire, puis vers quoi on va, et seulement ensuite ce que les autres ont
