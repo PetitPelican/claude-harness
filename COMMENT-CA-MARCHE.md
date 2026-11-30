@@ -389,6 +389,35 @@ ses fiches changent).
 
 ---
 
+### Un expert, plusieurs projets (`HARNAIS_PROJETS=oui`)
+
+Décidé par le commanditaire le 30/11/2026 : un expert sert plusieurs projets
+sans les mélanger, et rien ne se remet à zéro pour rien. Chaque projet a **sa
+conversation**, sa fiche (`fiches/<projet>.md`) et son carnet
+(`carnets/<projet>.md`), dans le dossier de l'expert ; le modèle est
+`expert-plusieurs-projets.md` de la bibliothèque des métiers.
+
+Le déclencheur `projets` (UserPromptSubmit), chez un agent qui porte
+`HARNAIS_PROJETS=oui` et a `fiches/` et `carnets/` :
+
+- lit l'en-tête `[de <agent>] <projet> : …` (sans signature : l'humain) ; un
+  projet n'existe que s'il a sa fiche ;
+- au premier message d'une conversation, **donne la fiche et le carnet lus**
+  (mesuré le 30/11 : avec la seule consigne, l'agent d'essai disait « la fiche
+  manque » sans l'avoir ouverte, trois fois sur trois) ;
+- demande la **bascule** quand le message porte sur un autre projet, ou sur un
+  projet qui a déjà sa conversation ailleurs : on la reprend, on n'en double pas ;
+- tient le registre `carnets/.conversations.json` (projet → conversation,
+  ouverte par, dernier échange, et la conversation courante), que lit la
+  commande de bascule de l'outil des sessions (au CTO) : elle n'envoie rien de
+  neuf si l'expert est déjà sur le projet, reprend sinon la conversation du
+  projet par son identifiant, et ne coupe pas une conversation où l'humain a
+  parlé depuis moins de trente minutes.
+
+Sans la variable, rien ne change : un agent qui a déjà des fiches n'est pas
+basculé avant sa migration. Une panne du déclencheur laisse passer le message,
+sans contexte.
+
 ## 7. La boucle d'apprentissage
 
 C'est ce qui distingue un harnais d'une simple liste de règles. Trois pièces.

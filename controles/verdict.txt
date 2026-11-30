@@ -1,5 +1,5 @@
-controles: verdict du 2026-11-28 17:16
-source: py=0978abf0e36a57412e93de84bcf55235d9652917 hooks=6e87c8c8cb08bb9a32c54256db40423cc5b387ac skills=cd5ec4310704399acc5034419f953c604b5fdc4a
+controles: verdict du 2026-11-30 14:22
+source: py=9d90ca7f84dd28ce276485a467104229373413c9 hooks=1460ce6280a94459b8d142ff428cde2f6d7dc963 skills=cd5ec4310704399acc5034419f953c604b5fdc4a
 ecarts: 0 sur 28
 binaire livre: OK
 temoins du lanceur: OK
@@ -27,5 +27,5 @@ temoins du lanceur: OK
 - OK    faits des experts · ÉCARTS : AUCUN sur 13 garanties
 - OK    renvois de fin de tour · renvois : 0 écart(s)
 - OK    canal Notion · notion : 0 écart(s)
-- OK    doc et code · témoin : 124 citation(s), 26 compétence(s), 34 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
+- OK    doc et code · témoin : 126 citation(s), 26 compétence(s), 34 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
 - OK    garde du coffre · 14 paire(s) jouée(s) sur un faux coffre + le témoin, 0 en échec

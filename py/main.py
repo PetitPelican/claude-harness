@@ -37,6 +37,7 @@ TABLE = {
     "journal":       ("journal", "main", "stdin"),
     "attente":       ("attente", "main", "stdin"),
     "briefing":      ("briefing", "main", "stdin"),
+    "projets":       ("projets", "main", "stdin"),
     "mind-guard":    ("mind_guard", "main", "stdin"),
     "consignes":     ("consignes", "main", "stdin"),
     "production":    ("production", "main", "stdin"),
@@ -109,6 +110,7 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
   journal      PostToolUse/Bash — écrit ce qui a été commité
   attente   Stop — ce qui attend le commanditaire, et les gardes
   briefing  SessionStart/UserPromptSubmit — le briefing d'entrée
+  projets   UserPromptSubmit — un expert, plusieurs projets : fiche, carnet, bascule
   carnet    lecture du carnet d'équipe (JSON, pour comparer)
   equipe-amorce  crée le carnet d'équipe — appelé UNE fois, à la conversion
   garde-commande PreToolUse/Bash, PowerShell — UN Python pour les gardes des commandes :
