@@ -63,24 +63,38 @@ class Essais(unittest.TestCase):
         self.assertNotIn("BASCULE", c)
         self.assertEqual(projets.lis_registre(self.d)["projets"]["alpha"]["dernier"], 2000)
 
-    def test_autre_projet_dans_la_conversation_demande_la_bascule(self):
+    def test_autre_projet_dans_la_conversation_ne_bascule_jamais(self):
         self.tour("s1", "alpha : un")
         c = self.tour("s1", "petit-pelican : deux")
-        self.assertIn("BASCULE", c)
+        self.assertIn("ne lance aucune remise à zéro ni bascule", c)
+        self.assertNotIn("agents expert", c)
         self.assertNotIn("TEMOIN-PELICAN", c)
-        # le registre n'a pas lié s1 à l'autre projet
-        self.assertEqual(projets.lis_registre(self.d)["projets"]["alpha"]["session"], "s1")
-        self.assertNotIn("petit-pelican", projets.lis_registre(self.d)["projets"])
+        r = projets.lis_registre(self.d)
+        self.assertEqual(r["projets"]["alpha"]["session"], "s1")
+        self.assertNotIn("petit-pelican", r["projets"])
 
-    def test_projet_qui_a_deja_sa_conversation_se_reprend_pas_se_double(self):
+    def test_conversation_commencee_est_adoptee_pas_remplacee(self):
+        """Une conversation sans projet (celle où l'humain parlait déjà) qui reçoit
+        « projet : … » devient celle du projet, même si le projet avait une
+        conversation ailleurs : la plus récente gagne, rien ne se remet à zéro."""
         self.tour("s1", "alpha : un")
+        self.assertIn("Aucun projet", self.tour("s2", "bonjour, on reprend ?"))
         c = self.tour("s2", "alpha : deux")
-        self.assertIn("BASCULE", c)
-        self.assertEqual(projets.lis_registre(self.d)["projets"]["alpha"]["session"], "s1")
-        # contre-exemple : la conversation d'alpha a disparu (durée de conservation)
-        os.remove(os.path.join(self.tr, "s1.jsonl"))
-        c = projets.decide(self.d, "s3", "alpha : trois", os.path.join(self.tr, "s3.jsonl"), 3000)[0]
         self.assertIn("TEMOIN-ALPHA", c)
+        self.assertNotIn("bascule sur toi", c)
+        r = projets.lis_registre(self.d)
+        self.assertEqual(r["projets"]["alpha"]["session"], "s2")
+        self.assertEqual(r["courante"], {"session": "s2", "projet": "alpha"})
+
+    def test_aucun_texte_ne_demande_une_bascule_a_l_expert(self):
+        """Le 30/11 : cinq conversations de l'humain remises à zéro. Aucun cas ne
+        doit plus dire à l'expert de se basculer lui-même."""
+        textes = [self.tour("s1", "alpha : un"), self.tour("s1", "petit-pelican : x"),
+                  self.tour("s2", "rien"), self.tour("s3", "petit-pelican : y"),
+                  self.tour("s4", "alpha : z")]
+        for t in textes:
+            self.assertNotIn("bascule sur toi", t)
+            self.assertNotIn("agents expert", t)
 
     def test_sans_projet_ou_projet_inconnu(self):
         c = self.tour("s1", "quelle couleur ?")

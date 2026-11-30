@@ -21,10 +21,13 @@ autre agent reste à l'octet) :
   (de l'humain) ; un projet n'existe que s'il a sa fiche ;
 - au premier message d'une conversation sur un projet, il lie la conversation
   au projet et donne la fiche et le carnet ;
-- un message sur un autre projet que celui de la conversation, ou sur un projet
-  qui a déjà SA conversation ailleurs : il dit à l'expert de basculer, sans
-  répondre sur le fond. Changer de projet reprend l'autre conversation ; rien
-  ne se remet à zéro pour rien ;
+- un message sur un autre projet que celui de la conversation : l'expert le dit
+  en une ligne et ne bascule JAMAIS lui-même (0.19.24 : le 30/11, cinq
+  conversations de l'humain ont été remises à zéro par des bascules ; seule la
+  commande des sessions change de conversation, et jamais une conversation où
+  l'humain a parlé) ;
+- une conversation déjà commencée, sans projet, qui reçoit « <projet> : … »
+  devient celle de ce projet : on l'adopte, on ne la remplace pas ;
 - il tient le registre `carnets/.conversations.json`, que lit la commande de
   bascule de l'outil des sessions :
 
@@ -45,7 +48,6 @@ HUMAIN = "l'humain"
 REGISTRE = os.path.join("carnets", ".conversations.json")
 CARNET_MAX = 12000
 FICHE_MAX = 20000
-BASCULE = 'agents expert <toi> <projet> "<le message, en commençant par « <projet> : »>"'
 
 _ENTETE = re.compile(r"^\s*(?:\[de ([^\]\n]{1,40})\]\s*)?([^:\n\[\]<>]{1,40}?)\s*:\s")
 
@@ -115,14 +117,6 @@ def _lis(cwd, rel, maxi):
     return t
 
 
-def _existe(transcript, session):
-    """La conversation d'un projet existe-t-elle encore ? (la machine efface les
-    anciennes au-delà de sa durée de conservation)"""
-    if not transcript or not session:
-        return False
-    return os.path.isfile(os.path.join(os.path.dirname(transcript), session + ".jsonl"))
-
-
 def projet_de(r, sid):
     for p, v in r["projets"].items():
         if isinstance(v, dict) and v.get("session") == sid:
@@ -150,22 +144,18 @@ def decide(cwd, sid, prompt, transcript=None, maintenant=None):
         return r
 
     if cur and proj and proj != cur:
-        return ("BASCULE : cette conversation porte sur « %s » ; ce message porte sur « %s ». "
-                "Ne réponds pas sur le fond. Dis en une ligne que tu passes sur %s, puis lance la "
-                "bascule sur toi-même : %s." % (cur, proj, proj, BASCULE)), None
+        return ("Ce message nomme le projet « %s », mais cette conversation porte sur « %s ». "
+                "Ne change pas de conversation toi-même, ne lance aucune remise à zéro ni "
+                "bascule. Réponds en une ligne que cette conversation porte sur %s et que %s se "
+                "traite dans la sienne ; si c'est l'humain, demande-lui s'il veut qu'on y passe."
+                % (proj, cur, cur, proj)), None
     if cur:
         return "Projet de cette conversation : %s." % cur, touche(cur)
     if proj:
-        ailleurs = (r["projets"].get(proj) or {}).get("session")
-        if ailleurs and ailleurs != sid and _existe(transcript, ailleurs):
-            r["courante"] = {"session": sid, "projet": None}
-            return ("BASCULE : le projet « %s » a déjà sa conversation, qui se reprend là où elle "
-                    "s'était arrêtée. Ne réponds pas sur le fond ici. Dis en une ligne que tu passes "
-                    "sur %s, puis lance la bascule sur toi-même : %s." % (proj, proj, BASCULE)), r
         fiche = _lis(cwd, os.path.join("fiches", proj + ".md"), FICHE_MAX)
         carnet = _lis(cwd, os.path.join("carnets", proj + ".md"), CARNET_MAX)
-        ctx = ("Cette conversation porte sur le projet « %s », et sur lui seul. Voici sa fiche et "
-               "son carnet, lus pour toi. N'ouvre le carnet d'aucun autre projet.\n\n"
+        ctx = ("Cette conversation porte désormais sur le projet « %s », et sur lui seul. Voici "
+               "sa fiche et son carnet, lus pour toi. N'ouvre le carnet d'aucun autre projet.\n\n"
                "=== fiches/%s.md\n%s\n\n=== carnets/%s.md\n%s" % (
                    proj, proj, fiche if fiche is not None else "(absente)",
                    proj, carnet if carnet is not None else "(vide : aucune entrée encore)"))
@@ -174,10 +164,9 @@ def decide(cwd, sid, prompt, transcript=None, maintenant=None):
         return "Conversation sans projet.", None
     r["courante"] = {"session": sid, "projet": None}
     liste = ", ".join(connus) if connus else "aucune fiche encore"
-    return ("Aucun projet n'est lié à cette conversation. Projets connus : %s. Si le message en "
-            "concerne clairement un, lance la bascule sur toi-même vers lui : %s. S'il est "
-            "ambigu, demande lequel en une ligne. Une question de pur métier se traite sans "
-            "projet." % (liste, BASCULE)), r
+    return ("Aucun projet n'est lié à cette conversation : réponds ici, ne lance aucune remise à "
+            "zéro ni bascule. Projets connus : %s. Si le message porte clairement sur l'un "
+            "d'eux, lis sa fiche et son carnet avant de répondre." % liste), r
 
 
 def main(entree):

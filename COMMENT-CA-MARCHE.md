@@ -405,8 +405,11 @@ Le déclencheur `projets` (UserPromptSubmit), chez un agent qui porte
 - au premier message d'une conversation, **donne la fiche et le carnet lus**
   (mesuré le 30/11 : avec la seule consigne, l'agent d'essai disait « la fiche
   manque » sans l'avoir ouverte, trois fois sur trois) ;
-- demande la **bascule** quand le message porte sur un autre projet, ou sur un
-  projet qui a déjà sa conversation ailleurs : on la reprend, on n'en double pas ;
+- quand le message nomme un autre projet, l'expert le dit en une ligne et **ne
+  bascule jamais lui-même** (0.19.24 : le 30/11, cinq conversations de l'humain
+  ont été remises à zéro par des bascules) ; une conversation commencée sans
+  projet qui reçoit « <projet> : … » **devient** celle du projet, on ne la
+  remplace pas ;
 - tient le registre `carnets/.conversations.json` (projet → conversation,
   ouverte par, dernier échange, et la conversation courante), que lit la
   commande de bascule de l'outil des sessions (au CTO) : elle n'envoie rien de
