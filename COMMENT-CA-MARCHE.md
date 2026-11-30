@@ -421,6 +421,30 @@ Sans la variable, rien ne change : un agent qui a déjà des fiches n'est pas
 basculé avant sa migration. Une panne du déclencheur laisse passer le message,
 sans contexte.
 
+### Reprendre un artefact plutôt qu'en créer un neuf (garde `artefacts`)
+
+Demandé par l'humain le 30/11/2026 : « je trouve qu'ils font beaucoup trop
+d'artefacts claude, quand j'ai une nouvelle demande ou une demande de
+modification, au lieu de reprendre et d'améliorer l'artefact qu'ils ont fait,
+ils en font un nouveau ». Republier le même fichier ne met l'artefact à jour
+que dans la même conversation ; d'une conversation à l'autre, l'agent ne sait
+plus ce qu'il a publié, et une publication sans lien en crée un neuf.
+
+- **Après** chaque appel de l'outil Artifact (`artefacts-releve`, PostToolUse),
+  une publication s'inscrit au registre de l'agent : lien, titre, chemin, date,
+  conversation. Le registre vit dans le dossier d'état du paquet, une clé par
+  dossier de lancement, jamais dans le dossier de l'agent.
+- **Avant** une création, c'est-à-dire une publication sans `url` (`artefacts`,
+  PreToolUse), la garde arrête l'agent **une fois** par conversation et par
+  fichier, avec ses 15 derniers artefacts. Si la publication refait ou modifie
+  l'un d'eux, l'agent le lit et republie avec son `url` : le lien reste le même
+  pour l'humain. Si le sujet est vraiment neuf, il relance la même publication,
+  et elle passe.
+- Sans registre encore, la garde dit de lister les artefacts du compte.
+- Ce qui passe toujours : le même fichier republié dans la même conversation,
+  une mise à jour (`url`), une lecture, une liste, un dépôt de fichier.
+- Une panne laisse passer.
+
 ## 7. La boucle d'apprentissage
 
 C'est ce qui distingue un harnais d'une simple liste de règles. Trois pièces.
