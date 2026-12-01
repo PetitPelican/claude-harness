@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Le garde des envois (0.19.18) : un commit passe ; un push, ou un merge vers la
-branche principale, attend le clic de l'humain (`ask`, jamais un refus)."""
+"""Le garde des envois (0.19.18, revu en 0.19.26) : un commit et le push d'une branche
+de travail passent ; un push ou un merge vers la branche principale attend le clic de
+l'humain (`ask`, jamais un refus)."""
 import json
 import os
 import subprocess
@@ -18,16 +19,56 @@ def sur(branche):
     return lambda dossier: branche
 
 
+SANS_AMONT = (lambda d: "")
+
+
+def amont(nom):
+    return lambda d: nom
+
+
 class Push(unittest.TestCase):
-    def test_toutes_les_formes(self):
+    """01/12/2026 (0.19.26) : le push d'une branche de travail part seul ; ce qui
+    touche `main` ou `master` attend le clic."""
+
+    def attend(self, cmd, branche="feat", am=SANS_AMONT):
+        self.assertIsNotNone(envoi.a_envoyer(cmd, "/p", sur(branche), am), cmd)
+
+    def passe(self, cmd, branche="feat", am=SANS_AMONT):
+        self.assertIsNone(envoi.a_envoyer(cmd, "/p", sur(branche), am), cmd)
+
+    def test_branche_de_travail_passe(self):
         for cmd in ("git push", "git push origin feat", "git -C code push origin HEAD",
                     "cd code && git push -u origin x", "echo ok; git push",
-                    "env GIT_TRACE=1 git push", "/usr/bin/git push --tags"):
-            self.assertIsNotNone(envoi.a_envoyer(cmd, "/p", sur("feat")), cmd)
+                    "env GIT_TRACE=1 git push", "/usr/bin/git push --tags",
+                    "git push origin v1.2", "git push origin refs/tags/main",
+                    "git push -o ci.skip origin feat", "git push --force-with-lease origin feat"):
+            self.passe(cmd)
+
+    def test_vers_main_attend_sous_toutes_ses_formes(self):
+        for cmd in ("git push origin main", "git push origin feat:main", "git push origin +feat:main",
+                    "git push origin HEAD:refs/heads/main", "git push origin HEAD:refs/for/main",
+                    "git push origin :main", "git push origin --delete master",
+                    "git -C code push origin main", "cd code && git push origin main",
+                    "echo ok; git push origin master", "git push --all", "git push --mirror origin"):
+            self.attend(cmd)
+
+    def test_sans_refspec_la_branche_courante_ou_amont(self):
+        self.attend("git push", branche="main")
+        self.attend("git push -u origin HEAD", branche="main")
+        self.attend("git push", branche="feat", am=amont("main"))
+        self.passe("git push", branche="main", am=amont("feat"))
+
+    def test_checkout_puis_push_sur_la_meme_ligne(self):
+        self.attend("git checkout main && git push", branche="feat")
+        self.passe("git switch -c essai && git push -u origin essai", branche="main")
+
+    def test_dans_le_doute_le_clic(self):
+        self.attend("git push", branche="")
+        self.attend("git push origin $BRANCHE")
 
     def test_a_blanc_passe(self):
         for cmd in ("git push --dry-run origin main", "git push -n"):
-            self.assertIsNone(envoi.a_envoyer(cmd, "/p", sur("main")), cmd)
+            self.assertIsNone(envoi.a_envoyer(cmd, "/p", sur("main"), SANS_AMONT), cmd)
 
     def test_le_commit_passe(self):
         for cmd in ("git commit -m 'push it'", "git add -A && git commit -m x",
@@ -75,8 +116,10 @@ class GitHub(unittest.TestCase):
 class Hook(unittest.TestCase):
     def test_powershell(self):
         d = {"tool_name": "PowerShell", "cwd": "C:\\p",
-             "tool_input": {"command": "Set-Location C:\\p\\code; git push origin feat"}}
+             "tool_input": {"command": "Set-Location C:\\p\\code; git push origin main"}}
         self.assertIsNotNone(envoi.juge(d))
+        d["tool_input"]["command"] = "Set-Location C:\\p\\code; git push origin feat"
+        self.assertIsNone(envoi.juge(d))
 
     def test_autre_outil(self):
         self.assertIsNone(envoi.juge({"tool_name": "Read", "tool_input": {"file_path": "push"}}))
