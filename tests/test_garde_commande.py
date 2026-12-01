@@ -97,7 +97,7 @@ class LesCinqRefus(Base):
                 ("production", self.po, "git push origin main", "deny", True),
                 ("coffre", self.po, "doppler secrets set CLE=x", "deny", True),
                 ("consignes", self.po, "echo x >> CLAUDE.md", "deny", True),
-                ("envoi", self.po, "git push origin po", "ask", True))
+                ("envoi", self.po, "git push origin HEAD:refs/for/main", "ask", True))
 
     def test_chaque_refus_d_avant_l_est_encore_a_l_identique(self):
         for sous, cwd, cmd, attendue, projet in self.cas():
@@ -139,7 +139,7 @@ class LesCinqRefus(Base):
         code, out, _ = self.hook("garde-commande", self.faits, "git commit -m x",
                                  outil="PowerShell", projet=False)
         self.assertEqual((code, out), (0, ""))
-        for sous, cmd in (("production", "git push origin main"), ("envoi", "git push origin po")):
+        for sous, cmd in (("production", "git push origin main"), ("envoi", "git push origin HEAD:refs/for/main")):
             _, avant, _ = self.hook(sous, self.po, cmd, outil="PowerShell")
             self.assertIsNotNone(decision(avant), sous)
             _, apres, _ = self.hook("garde-commande", self.po, cmd, outil="PowerShell")

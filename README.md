@@ -181,18 +181,21 @@ vraiment à l'humain, sinon décider, le dire, et continuer. Un agent dont le
 métier est de questionner l'humain (un mentor, un entretien) en est exempté par
 `HARNAIS_QUESTIONS=libres` dans l'`env` de ses réglages.
 
-## Un push ou un merge vers main attend le clic de l'humain
+## Ce qui touche main attend le clic de l'humain
 
-Décision du 24/11/2026 : un agent commite en local sans rien demander ; ce qui
-quitte sa copie de travail, ou entre dans la branche principale, attend le clic
-de l'humain. Le garde des envois demande ce clic (une décision `ask`, jamais un
-refus) pour tout `git push` — sous toutes ses formes, en Bash comme en
-PowerShell, sauf à blanc —, pour un `git merge` dont la branche qui reçoit est
-`main` ou `master`, et pour `gh pr merge` ou une fusion par l'API GitHub. Les
-merges entre branches de travail restent libres. Il ne dépend pas des réglages
-de chaque agent : mesuré sur huit jours, six agents n'avaient pas de règle sur
-le push et aucun sur le merge. Le garde de la Production juge en plus, et lui
-refuse sans laissez-passer.
+Décision du 24/11/2026, revue le 01/12/2026 (0.19.26) : un agent commite, et
+pousse ses branches de travail, sans rien demander ; ce qui touche la branche
+principale attend le clic de l'humain. Le garde des envois demande ce clic (une
+décision `ask`, jamais un refus) pour un `git push` qui vise `main` ou `master`
+— sous toutes ses formes, en Bash comme en PowerShell, sauf à blanc : refspec
+(`x:main`, `HEAD:main`, `refs/heads/main`, demande de revue `refs/for/main`,
+suppression), ou sans refspec la branche amont de la branche courante, ou à
+défaut la branche courante ; `--all` et `--mirror` aussi ; dans le doute
+(variable, tête détachée), le clic. Même chose pour un `git merge` dont la
+branche qui reçoit est `main` ou `master`, et pour `gh pr merge` ou une fusion
+par l'API GitHub. Les merges entre branches de travail et le push des seules
+étiquettes restent libres. Il ne dépend pas des réglages de chaque agent. Le
+garde de la Production juge en plus, et lui refuse sans laissez-passer.
 
 ## Les tâches Notion restent à jour (sur réglage)
 

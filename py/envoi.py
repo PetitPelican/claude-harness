@@ -8,15 +8,26 @@ libres, ce qui est voulu ; mais les push ne lui revenaient que là où un régla
 `ask` existait (six agents sans, et aucun réglage ne voyait PowerShell ni un
 `git -C <ailleurs> push`), et environ 120 merges sont passés sans lui.
 
+Décision du 01/12/2026 (0.19.26) : un clic par push sur tous les agents, c'était
+trop ; le push vers une branche de travail part seul, seul ce qui touche une
+branche principale attend.
+
 CE QUI ATTEND LE CLIC DE L'HUMAIN (décision `ask`, jamais un refus) :
-  · tout `git push`, sous toutes ses formes (`git -C x push`, derrière `cd`,
-    `env`, `Set-Location`, au milieu d'une ligne) — sauf `--dry-run` / `-n` ;
+  · un `git push` qui touche une branche principale (`main`, `master`), sous
+    toutes ses formes (`git -C x push`, derrière `cd`, `env`, `Set-Location`, au
+    milieu d'une ligne) — sauf `--dry-run` / `-n`. La cible : chaque refspec
+    (`x:main`, `HEAD:main`, `main`, `refs/heads/main`, la demande de revue
+    `refs/for/main`, la suppression `:main` / `--delete main`) ; sans refspec,
+    la branche amont de la branche courante, ou à défaut la branche courante ;
+    `--all` et `--mirror` touchent tout. Dans le doute (variable, branche
+    introuvable, tête détachée), le clic ;
   · un `git merge` dont la branche qui reçoit est une branche principale
     (`main`, `master`) : la branche courante du dossier visé, ou celle qu'un
     `git checkout` / `git switch` plus tôt sur la même ligne vient de prendre ;
   · `gh pr merge`, et l'API GitHub en écriture vers une fusion.
 
-CE QUI PASSE : les commits ; les merges entre branches de travail ;
+CE QUI PASSE : les commits ; le push d'une branche de travail ou des seules
+étiquettes (`--tags`) ; les merges entre branches de travail ;
 `git merge --abort` ; tout le reste.
 
 Le garde de la Production juge en plus, et lui REFUSE sans laissez-passer :
@@ -77,7 +88,82 @@ def _courante(dossier):
     return o.stdout.decode("utf-8", "replace").strip() if o.returncode == 0 else ""
 
 
-def a_envoyer(cmd, base, courante=_courante):
+def _amont(dossier):
+    """La branche amont de la branche courante (`origin/main` -> `main`), ou ""."""
+    import subprocess
+    try:
+        o = subprocess.run(["git", "-C", dossier, "rev-parse", "--abbrev-ref",
+                            "--symbolic-full-name", "@{u}"],
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    if o.returncode != 0:
+        return ""
+    amont = o.stdout.decode("utf-8", "replace").strip()
+    return amont.split("/", 1)[1] if "/" in amont else amont
+
+
+# options de `git push` qui portent une valeur dans le jeton suivant
+PUSH_PORTEUSES = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+
+
+def _nom_cible(ref):
+    """Le nom de branche visé par une destination de refspec, ou None pour une étiquette."""
+    r = ref
+    for pre in ("refs/heads/", "refs/for/", "refs/drafts/", "refs/publish/"):
+        if r.startswith(pre):
+            r = r[len(pre):]
+            break
+    else:
+        if r.startswith("refs/tags/"):
+            return None
+    return r.split("%", 1)[0]
+
+
+def _push_principal(args, dossier, courante, amont, prise):
+    """La branche principale qu'un `git push <args>` touche, "?" dans le doute, ou None."""
+    pos, toutes, tags, j = [], False, False, 0
+    while j < len(args):
+        a = args[j]
+        if a in PUSH_PORTEUSES:
+            j += 2
+            continue
+        if a in ("--all", "--mirror", "--branches"):
+            toutes = True
+        elif a == "--tags":
+            tags = True
+        elif not a.startswith("-"):
+            pos.append(a)
+        j += 1
+    if toutes:
+        return "toutes les branches"
+    refspecs = pos[1:]
+    cour = prise if prise is not None else courante(dossier)
+    if not refspecs:
+        if tags:
+            return None
+        cible = (amont(dossier) if prise is None else "") or cour
+        if not cible:
+            return "?"
+        return cible if cible in PRINCIPALES else None
+    for rs in refspecs:
+        if "$" in rs or rs.startswith("%"):
+            return "?"
+        rs = rs.lstrip("+")
+        src, _, dst = rs.partition(":")
+        if not _:
+            dst = src
+        if dst == "HEAD":
+            if not cour:
+                return "?"
+            dst = cour
+        nom = _nom_cible(dst)
+        if nom in PRINCIPALES:
+            return nom
+    return None
+
+
+def a_envoyer(cmd, base, courante=_courante, amont=_amont):
     """La raison si la ligne pousse ou fusionne vers une branche principale, sinon None."""
     jetons = P._jetons(cmd)
     cwd, prises, i = base, {}, 0
@@ -99,7 +185,12 @@ def a_envoyer(cmd, base, courante=_courante):
             args = jetons[k + 1:fin]
             if verbe == "push":
                 if not ({"--dry-run", "-n"} & set(args)):
-                    return "`git push` envoie des commits hors de la copie de travail"
+                    cle = os.path.normcase(dossier)
+                    vise = _push_principal(args, dossier, courante, amont, prises.get(cle))
+                    if vise == "?":
+                        return "`git push` dont la branche visée ne se lit pas (variable, tête détachée)"
+                    if vise is not None:
+                        return "`git push` vers `%s`, la branche principale" % vise
             elif verbe in ("checkout", "switch"):
                 b = _branche_prise(args)
                 if b:
@@ -137,9 +228,9 @@ def juge(d):
     raison = a_envoyer(cmd, base)
     if raison is None:
         return None
-    return ("envoi : %s. Décision du 24/11/2026 : l'agent commite en local librement ; "
-            "un push, ou un merge vers la branche principale, attend le clic de l'humain."
-            % raison)
+    return ("envoi : %s. Décision du 01/12/2026 : l'agent commite et pousse ses branches "
+            "de travail librement ; ce qui touche la branche principale (push ou merge) "
+            "attend le clic de l'humain." % raison)
 
 
 def main(entree):
