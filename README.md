@@ -211,6 +211,32 @@ modifiée depuis le commit ; un identifiant inconnu ou hors de la base est refus
 Notion injoignable ou secret absent : un avertissement, jamais un blocage. Le
 secret, lu dans l'environnement ou au coffre, n'est jamais affiché.
 
+## À chaque profil ses outils
+
+Les définitions d'outils sont relues à chaque tour : un agent qui porte des
+outils qu'il n'appelle jamais les paie à chaque tour. Trois étages, chacun à
+sa place :
+
+- la **fiche de profil**, publique, nomme des **types** dans son en-tête :
+  `outils: [navigateur, bases en lecture, sous-agents]` ;
+- le **projet** nomme l'outil précis qui remplit chaque type, dans
+  `.claude/outils.json` : `{"types": {"bases en lecture": ["mcp__ma-base"]},
+  "en-plus": {"OPS": ["terminal"]}, "jamais": ["mcp__un-connecteur"]}` ;
+- le **paquet** ouvre ceux-là et refuse le reste, par des règles `deny` au nom
+  nu, qui retirent l'outil du contexte de l'agent.
+
+    harnais outils DOSSIER...     à blanc : ce qui serait refusé, et pourquoi
+    harnais outils --go DOSSIER   écrit, agent arrêté ; l'ancien réglage est copié
+    harnais outils --types        les types connus
+
+La fiche est celle que cite le CLAUDE.md du dossier (`--fiche F` pour
+l'imposer). La commande ne touche qu'aux outils qu'elle connaît : les autres
+règles du réglage restent, à leur place. Un outil que l'agent a appelé dans
+les 30 derniers jours n'est pas refusé : la commande le signale, le projet
+l'ouvre par `en-plus`, et `--force` passe outre. Un type que le projet ne
+nomme pas est signalé, jamais deviné. Le gain affiché est un plafond, pas une
+mesure.
+
 ## Savoir ce qui tourne vraiment
 
     harnais equipe-vue --racine ~/Agentic
