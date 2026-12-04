@@ -1066,6 +1066,11 @@ def compose(r, projet, session):
         if not deny:
             l.append("    ⚠ aucun `deny` : ce qui doit être interdit ici ne l'est que")
             l.append("      par la prose. Un droit en prose est un espoir.")
+    import sous_agent
+    f = sous_agent.forfait()
+    if f is not None:
+        l.append("Sous-agents : model \"%s\" (forfait %s) — haiku ou fable si la fiche ou "
+                 "l'humain le demande." % (sous_agent.MODELE_DU_FORFAIT[f], f.capitalize()))
     return "\n".join(l)
 
 

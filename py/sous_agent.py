@@ -2,6 +2,10 @@
 """LA GARDE DES SOUS-AGENTS — hook PreToolUse (Agent, Task, Workflow), et
 `harnais laissez-passer-lot`.
 
+ET LE MODÈLE DU FORFAIT (04/12/2026) : un lancement d'Agent en sonnet ou opus,
+ou sans modèle, qui n'a pas le modèle du forfait Claude du poste (Pro : sonnet,
+Max : opus) est refusé avec le bon modèle à passer. Forfait inconnu : rien.
+
 Le 18/10/2026, un sous-agent a lu 2 273 images dans une
 seule conversation : 43 M d'équivalent-entrée, la semaine bloquée deux jours.
 Décision du 20/10/2026 : l'agent principal demande d'abord l'autorisation de
@@ -38,6 +42,8 @@ import os
 import re
 import sys
 import time
+
+import socle
 
 DUREE = 120
 LOT_MAX = 30
@@ -149,6 +155,61 @@ def valide(agent):
         return None
 
 
+# ── le modèle, selon le forfait ─────────────────────────────────────────────
+#
+# Décision de l'humain, 04/12/2026 : les sous-agents prennent le modèle du forfait
+# Claude du poste — Pro : sonnet, Max : opus. Le forfait se lit dans le compte
+# connecté (`~/.claude.json`, `oauthAccount`, champs de palier) ; `HARNAIS_FORFAIT`
+# (pro ou max) l'emporte. Forfait inconnu : rien ne change. Seuls « sonnet »,
+# « opus » et l'absence de modèle sont ramenés au forfait ; un autre choix
+# (haiku, fable, un identifiant complet, inherit) est délibéré et reste.
+
+MODELE_DU_FORFAIT = {"pro": "sonnet", "max": "opus"}
+_PALIERS = ("userRateLimitTier", "organizationRateLimitTier", "seatTier")
+
+
+def forfait():
+    """« pro », « max », ou None si on ne sait pas."""
+    v = os.environ.get("HARNAIS_FORFAIT", "").strip().lower()
+    if v in MODELE_DU_FORFAIT:
+        return v
+    import json
+    try:
+        with open(os.path.join(socle.maison(), ".claude.json"), encoding="utf-8") as h:
+            compte = json.load(h).get("oauthAccount") or {}
+    except (OSError, ValueError, AttributeError, RecursionError):
+        return None
+    paliers = " ".join(str(compte.get(k) or "") for k in _PALIERS).lower()
+    if re.search(r"(?<![a-z])max(?![a-z])", paliers.replace("_", " ")):
+        return "max"
+    if re.search(r"(?<![a-z])pro(?![a-z])", paliers.replace("_", " ")):
+        return "pro"
+    return None
+
+
+def motif_forfait(d):
+    """Le motif du refus quand un lancement d'Agent n'a pas le modèle du forfait,
+    ou None. On refuse au lieu de réécrire l'entrée : la réécrire obligerait le
+    garde à accorder la permission d'office (`allow`), ou laisserait le mode auto
+    refuser l'appel changé (doc des hooks, PreToolUse, `updatedInput`)."""
+    if not isinstance(d, dict) or d.get("tool_name") not in ("Agent", "Task"):
+        return None
+    ti = d.get("tool_input")
+    if not isinstance(ti, dict):
+        return None
+    f = forfait()
+    if f is None:
+        return None
+    voulu = MODELE_DU_FORFAIT[f]
+    actuel = ti.get("model")
+    if actuel not in (None, "", "sonnet", "opus") or actuel == voulu:
+        return None
+    return ("sous-agent : le forfait Claude de ce poste est %s, les sous-agents y prennent "
+            "`%s` (Pro : sonnet, Max : opus). Relance le même appel avec model: \"%s\". "
+            "Haiku ou fable restent possibles quand la fiche ou l'humain le demande : nomme-le."
+            % (f.capitalize(), voulu, voulu))
+
+
 # ── le hook ──────────────────────────────────────────────────────────────
 
 def consigne(d):
@@ -212,7 +273,7 @@ def main(entree):
         d = json.loads(entree)
     except (ValueError, RecursionError):
         return
-    motif = juge(d)
+    motif = juge(d) or motif_forfait(d)
     if motif is not None:
         sys.stdout.write(json.dumps({"hookSpecificOutput": {
             "hookEventName": "PreToolUse",
