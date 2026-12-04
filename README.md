@@ -155,6 +155,18 @@ majeure, avec le volume et le découpage ; sur son oui, `harnais laissez-passer-
 "<son oui, cité>"` laisse partir le visuel pendant 120 minutes, chaque lancement
 journalisé. Au-delà de 30 médias, le refus tient même muni : un sous-agent neuf par lot.
 
+## Les sous-agents prennent le modèle du forfait
+
+Les sous-agents prennent le modèle qui correspond au forfait Claude de la machine :
+`sonnet` sur Pro, `opus` sur Max. Le paquet lit le forfait dans le compte
+connecté (`~/.claude.json`, paliers du compte) ; `HARNAIS_FORFAIT=pro` ou `max`
+l'emporte. Le briefing d'entrée annonce le modèle à passer. La garde des
+sous-agents refuse un lancement d'`Agent` en `sonnet` ou en `opus`, ou sans
+modèle, qui n'a pas celui du forfait, et dit lequel passer. Elle refuse au lieu
+de corriger l'appel : corriger l'obligerait à accorder la permission d'office.
+`haiku` et `fable` passent, c'est un choix délibéré de la fiche ou de l'humain.
+Si le forfait est inconnu, rien n'est dit et rien n'est refusé.
+
 ## Un agent qui a déjà une session, on lui écrit
 
 Décision du 04/11/2026 : pour confier quelque chose à un autre agent, on lui

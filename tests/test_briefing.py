@@ -208,6 +208,22 @@ class Essais(unittest.TestCase):
         self.assertIn("ABSENT", ligne("architecture.md"), "un fichier absent reste absent")
 
 
+class SousAgents(unittest.TestCase):
+    """Le briefing dit le modèle des sous-agents selon le forfait (04/12/2026)."""
+
+    def test_le_modele_du_forfait_est_annonce(self):
+        from unittest import mock
+        d = tempfile.mkdtemp(prefix="brief-forfait-")
+        self.addCleanup(shutil.rmtree, d, True)
+        _ecrire(os.path.join(d, "brain/mind/todo.md"), "# À faire\n")
+        for f, m in (("max", '"opus" (forfait Max)'), ("pro", '"sonnet" (forfait Pro)')):
+            with mock.patch.dict(os.environ, {"HARNAIS_FORFAIT": f}):
+                self.assertIn("Sous-agents : model " + m, briefing.compose(d, d, "s"))
+        with mock.patch.dict(os.environ, {"HARNAIS_FORFAIT": "", "HOME": d, "USERPROFILE": d}):
+            self.assertNotIn("Sous-agents : model", briefing.compose(d, d, "s"),
+                             "TÉMOIN : forfait inconnu, rien n'est dit")
+
+
 class Calendrier(unittest.TestCase):
     """Les dates de `maj:` et des lignes d'établissement. Les attendus sont ceux du Rust 0.12.8,
     relevés sur la ligne « état » du briefing (EN-TÊTE ILLISIBLE ou PÉRIMÉ (n j))."""

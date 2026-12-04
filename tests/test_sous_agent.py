@@ -210,5 +210,75 @@ class Lanceur(Base):
         self.assertIsNone(self.juge(CONSIGNE_ALT))
 
 
+class Forfait(Base):
+    """Le modèle des sous-agents suit le forfait : Pro → sonnet, Max → opus (04/12/2026)."""
+
+    def compte(self, **champs):
+        with open(os.path.join(self.h, ".claude.json"), "w", encoding="utf-8") as h:
+            json.dump({"oauthAccount": champs}, h)
+
+    def lancement(self, **ti):
+        ti.setdefault("description", "tâche")
+        ti.setdefault("prompt", "Lis src/ et résume l'architecture.")
+        return {"tool_name": "Agent", "cwd": self.agent, "tool_input": ti}
+
+    def test_le_forfait_se_lit_dans_le_compte(self):
+        self.compte(userRateLimitTier="default_claude_max_5x")
+        self.assertEqual(sous_agent.forfait(), "max")
+        self.compte(userRateLimitTier="default_claude_pro")
+        self.assertEqual(sous_agent.forfait(), "pro")
+
+    def test_forfait_inconnu_sans_compte_ou_illisible(self):
+        self.assertIsNone(sous_agent.forfait())
+        with open(os.path.join(self.h, ".claude.json"), "w", encoding="utf-8") as h:
+            h.write("{pas du json")
+        self.assertIsNone(sous_agent.forfait())
+        self.compte(userRateLimitTier="default_raven")
+        self.assertIsNone(sous_agent.forfait())
+
+    def test_la_variable_l_emporte_sur_le_compte(self):
+        self.compte(userRateLimitTier="default_claude_max_5x")
+        with mock.patch.dict(os.environ, {"HARNAIS_FORFAIT": "pro"}):
+            self.assertEqual(sous_agent.forfait(), "pro")
+
+    def test_max_veut_opus(self):
+        self.compte(userRateLimitTier="default_claude_max_20x")
+        for ti in ({}, {"model": "sonnet"}):
+            m = sous_agent.motif_forfait(self.lancement(**ti))
+            self.assertIn('model: "opus"', m)
+        self.assertIsNone(sous_agent.motif_forfait(self.lancement(model="opus")))
+
+    def test_pro_veut_sonnet(self):
+        self.compte(userRateLimitTier="default_claude_pro")
+        self.assertIn('model: "sonnet"', sous_agent.motif_forfait(self.lancement(model="opus")))
+        self.assertIn('model: "sonnet"', sous_agent.motif_forfait(self.lancement()))
+        self.assertIsNone(sous_agent.motif_forfait(self.lancement(model="sonnet")))
+
+    def test_un_choix_hors_sonnet_et_opus_est_garde(self):
+        self.compte(userRateLimitTier="default_claude_max_5x")
+        for m in ("haiku", "fable"):
+            self.assertIsNone(sous_agent.motif_forfait(self.lancement(model=m)), m)
+
+    def test_forfait_inconnu_ne_touche_a_rien(self):
+        self.assertIsNone(sous_agent.motif_forfait(self.lancement()))
+        self.assertIsNone(sous_agent.motif_forfait(self.lancement(model="opus")))
+
+    def test_un_workflow_n_a_pas_de_modele(self):
+        self.compte(userRateLimitTier="default_claude_max_5x")
+        self.assertIsNone(sous_agent.motif_forfait(
+            {"tool_name": "Workflow", "tool_input": {"script": "x"}}))
+
+    def test_le_refus_du_forfait_sort_par_le_lanceur(self):
+        self.compte(userRateLimitTier="default_claude_max_5x")
+        o = Lanceur.lance(self, "sous-agent", json.dumps(self.lancement(model="sonnet")))
+        self.assertEqual(o.returncode, 0, o.stderr)
+        d = json.loads(o.stdout.decode("utf-8"))["hookSpecificOutput"]
+        self.assertEqual(d["permissionDecision"], "deny")
+        self.assertIn("opus", d["permissionDecisionReason"])
+        self.compte(userRateLimitTier="default_claude_max_5x")
+        o = Lanceur.lance(self, "sous-agent", json.dumps(self.lancement(model="opus")))
+        self.assertEqual((o.returncode, o.stdout), (0, b""))
+
+
 if __name__ == "__main__":
     unittest.main()
