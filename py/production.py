@@ -25,9 +25,20 @@ de `fact/rules.md` (équipe) ou `brain/fact/rules.md` (seul) :
     production-commandes: vercel     les commandes qui publient (familles connues : vercel)
     production-agent: OPS            le seul qui peut demander un laissez-passer
     production-duree: 15             minutes de validité
+    production-oui: non              (0.19.29) mise en ligne sans le oui de l'humain
     ---
 
 L'une OU l'autre des deux premières clés suffit à fermer le projet.
+
+`production-commandes` (0.19.29) nomme aussi un script quelconque : `deployer.sh`
+déclaré, `bash app/deployer.sh` ou `./deployer.sh` est une mise en ligne ; le
+nom seulement cité (`cat deployer.sh`) ne l'est pas.
+
+LA MISE EN LIGNE LIBRE (0.19.29, décision du 05/12/2026). `production-oui: non`
+dispense du oui de l'humain et du laissez-passer : l'agent nommé (ou, sans
+`production-agent`, l'agent du projet) met en ligne seul, et CHAQUE geste laisse
+une ligne `libre` au journal. Un autre agent reste refusé. La clé vit dans les
+règles, écrites seulement à la demande de l'humain : il ouvre, lui seul.
 
 Un fait ne s'écrit qu'à la demande de l'humain (` # fact-ok`) : un agent ne
 peut pas desserrer ce réglage en silence.
@@ -59,6 +70,10 @@ VERCEL_AVEC_VALEUR = {"--cwd", "-Q", "--global-config", "-A", "--local-config", 
                       "-t", "--token", "-T", "--team", "-p", "--project", "--archive", "-b",
                       "--build-env", "-e", "--env", "--environment", "--target", "-m", "--meta",
                       "--regions", "--timeout"}
+# Ce qui peut précéder un script déclaré sans en faire une simple citation.
+LANCEURS = {"bash", "sh", "zsh", "dash", "ksh", "pwsh", "powershell", "env", "sudo", "nohup",
+            "time", "command", "exec", "source", ".", "&", "call", "cmd", "/c", "start",
+            "python", "python3", "py", "node", "deno", "bun", "npx", "-file", "-command"}
 # Les sous-commandes qui ne déploient pas ; tout le reste (rien, `deploy`, un chemin) déploie.
 VERCEL_AUTRES = {"alias", "api", "bisect", "blob", "build", "cache", "certs", "dev", "dns", "domains",
                  "env", "git", "guidance", "help", "init", "inspect", "install", "integration",
@@ -89,21 +104,24 @@ def _entete(f):
 
 
 def reglage(depart):
-    """`(projet, branches, agent, durée, commandes)` ou None si le projet ne ferme rien."""
+    """`(projet, branches, agent, durée, commandes, libre)` ou None si le projet ne
+    ferme rien. `libre` : `production-oui: non`, la mise en ligne sans le oui."""
     import memoire
     r = memoire.resous(depart)
     if r.fact is None:
         return None
     e = _entete(os.path.join(r.fact, "rules.md"))
     branches = {b.strip() for b in e.get("production", "").split(",") if b.strip()}
-    commandes = {c.strip().lower() for c in e.get("production-commandes", "").split(",") if c.strip()}
+    commandes = {_programme(c.strip()) for c in e.get("production-commandes", "").split(",") if c.strip()}
     if not branches and not commandes:
         return None
     try:
         duree = int(e.get("production-duree", "") or DUREE_DEFAUT)
     except ValueError:
         duree = DUREE_DEFAUT
-    return (r.projet or r.racine, branches, e.get("production-agent", "").strip(), duree, commandes)
+    libre = e.get("production-oui", "").strip().lower() in ("non", "no", "false", "0")
+    return (r.projet or r.racine, branches, e.get("production-agent", "").strip(), duree, commandes,
+            libre)
 
 
 def agent_appelant(depart):
@@ -283,7 +301,9 @@ def pousse_vers_la_production(cmd, base, branches, commandes=()):
     point = re.compile(r"/merges\b|git/refs/heads/(?:%s)\b|branches/(?:%s)/protection|"
                        r"/(?:%s)/merge-upstream" % (alt, alt, alt))
     # Sans branche déclarée, git et gh ne sont pas regardés (`--all` ne fermerait rien).
-    progs = ({"git", "gh"} if branches else set()) | ({"vercel", "vc"} if "vercel" in commandes else set())
+    scripts = {c for c in commandes if c not in ("vercel", "vc")}
+    progs = (({"git", "gh"} if branches else set()) | ({"vercel", "vc"} if "vercel" in commandes else set())
+             | scripts)
     cwd, i = base, 0
     while i < len(jetons):
         t = jetons[i]
@@ -299,8 +319,12 @@ def pousse_vers_la_production(cmd, base, branches, commandes=()):
         while tete < fin and _programme(jetons[tete]) not in progs:
             tete += 1
         prog = _programme(jetons[tete]) if tete < fin else ""
+        if prog in scripts and all(u in FINS or _lanceur(u) for u in jetons[i:tete]):
+            return "`%s` est déclaré comme mise en ligne dans les règles du projet" % prog
         i = tete
-        if prog in ("vercel", "vc"):
+        if prog in scripts:
+            pass
+        elif prog in ("vercel", "vc"):
             raison = _analyse_vercel(jetons[i + 1:fin])
             if raison:
                 return raison
@@ -334,6 +358,11 @@ def pousse_vers_la_production(cmd, base, branches, commandes=()):
     return None
 
 
+def _lanceur(jeton):
+    """Ce qui peut précéder un script déclaré : un interpréteur, une option, `X=1`."""
+    return _programme(jeton) in LANCEURS or jeton.startswith("-") or "=" in jeton
+
+
 # ── le hook ──────────────────────────────────────────────────────────────
 
 def juge(d):
@@ -353,7 +382,7 @@ def juge(d):
     r = reglage(depart)
     if r is None:
         return None
-    projet, branches, nomme, duree, commandes = r
+    projet, branches, nomme, duree, commandes, libre = r
     raison = pousse_vers_la_production(cmd, base, branches, commandes)
     if raison is None:
         return None
@@ -363,6 +392,9 @@ def juge(d):
                 "explicite de l'humain. Pas de laissez-passer pour toi : travaille hors Production "
                 "(ta branche, un déploiement de prévisualisation), et dis à %s ce qui doit partir."
                 % (raison, nomme, nomme))
+    if libre:
+        journalise(projet, "%s\tlibre\t-\t%s" % (qui or "?", cmd))
+        return None
     motif = valide(projet, duree)
     if motif is None:
         return ("production : %s.\n\nIl faut le oui de l'humain AU MOMENT du geste, puis un "
@@ -373,9 +405,8 @@ def juge(d):
 
 
 def main(entree):
-    bas = entree.lower()
-    if not any(m in bas for m in ("push", "merge", "api", "vercel", "vc")):
-        return
+    # Plus de tri sur des mots-clés (0.19.29) : un script déclaré porte n'importe
+    # quel nom ; lire le réglage coûte ~2 ms.
     import json
     try:
         d = json.loads(entree)
@@ -398,7 +429,7 @@ def laissez_passer(args):
         sys.stderr.write("laissez-passer : ce projet ne ferme rien (ni `production:` ni "
                          "`production-commandes:` dans l'en-tête de ses règles) — rien à ouvrir.\n")
         return 1
-    projet, branches, nomme, duree, commandes = r
+    projet, branches, nomme, duree, commandes, libre = r
     qui = agent_appelant(depart)
     if nomme and qui.lower() != nomme.lower():
         sys.stderr.write("laissez-passer : réservé à %s ; tu es « %s ».\n" % (nomme, qui or "?"))

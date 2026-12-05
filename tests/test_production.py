@@ -247,5 +247,93 @@ class Seul(Base):
         self.assertIn("OPS", self.juge(p, "vercel --prod"))
 
 
+class Libre(Base):
+    """0.19.29 (décision du 05/12) : un projet peut mettre en ligne sans le oui de
+    l'humain (`production-oui: non`) ; chaque geste est journalisé, et un agent
+    autre que l'agent nommé reste refusé."""
+
+    def mono(self, entete):
+        p = os.path.join(self.h, "Solo")
+        if not os.path.isdir(os.path.join(p, ".git")):
+            os.makedirs(p, exist_ok=True)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=p, check=True)
+            muet(adopte.main, [p, "--go"])
+            with open(os.path.join(p, "brain", "fact", "rules.md"), encoding="utf-8") as h:
+                self.corps = h.read()
+        with open(os.path.join(p, "brain", "fact", "rules.md"), "w", encoding="utf-8") as h:
+            h.write("---\n" + entete + "---\n" + self.corps)
+        return p
+
+    def journal(self, p):
+        _, log = production._fichiers(production.reglage(p)[0])
+        try:
+            with open(log, encoding="utf-8") as h:
+                return h.read()
+        except OSError:
+            return ""
+
+    def hook(self, p, cmd):
+        out = io.StringIO()
+        entree = json.dumps({"tool_name": "Bash", "cwd": p, "tool_input": {"command": cmd}})
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": p}), contextlib.redirect_stdout(out):
+            production.main(entree)
+        return out.getvalue()
+
+    def test_sans_oui_la_mise_en_ligne_passe_et_se_journalise(self):
+        p = self.mono("production: main\nproduction-oui: non\n")
+        self.assertIsNone(self.juge(p, "git push origin main"))
+        j = self.journal(p)
+        self.assertIn("libre", j)
+        self.assertIn("git push origin main", j)
+        self.assertIn("Solo", j)
+
+    def test_temoin_par_defaut_le_oui_reste_exige(self):
+        p = self.mono("production: main\n")
+        self.assertIn("oui de l'humain", self.juge(p, "git push origin main"))
+        p = self.mono("production: main\nproduction-oui: oui\n")
+        self.assertIn("oui de l'humain", self.juge(p, "git push origin main"))
+        self.assertEqual(self.journal(p), "")
+
+    def test_hors_production_rien_n_est_journalise(self):
+        p = self.mono("production: main\nproduction-oui: non\n")
+        self.assertIsNone(self.juge(p, "git push origin dev"))
+        self.assertIsNone(self.juge(p, "git status"))
+        self.assertEqual(self.journal(p), "")
+
+    def test_un_autre_agent_reste_refuse(self):
+        x = self.equipe("--modeles", "ops,po")
+        f = os.path.join(x, "fact", "rules.md")
+        with open(f, encoding="utf-8") as h:
+            t = h.read()
+        self.assertIn("production-agent:", t)
+        with open(f, "w", encoding="utf-8") as h:
+            h.write(t.replace("production-agent:", "production-oui: non\nproduction-agent:", 1))
+        self.assertIn("OPS", self.juge(os.path.join(x, "agents", "PO"), "git push origin main"))
+        self.assertIsNone(self.juge(os.path.join(x, "agents", "OPS"), "git push origin main"))
+
+    def test_une_commande_declaree_quelconque_est_une_mise_en_ligne(self):
+        """Un projet qui publie par un script : son nom déclaré suffit à le reconnaître."""
+        p = self.mono("production-commandes: deployer.sh\n")
+        for cmd in ("bash app/deployer.sh", "./app/deployer.sh --go", "cd site && sh deployer.sh",
+                    "C:/x/app/DEPLOYER.SH"):
+            self.assertIsNotNone(self.juge(p, cmd), cmd)
+        # TÉMOINS : un autre script, ou un nom voisin, ne publient pas.
+        self.assertIsNone(self.juge(p, "bash app/verifier.sh"))
+        self.assertIsNone(self.juge(p, "cat app/deployer.sh.bak"))
+        self.assertIsNone(self.juge(p, "cat app/deployer.sh"))
+        self.assertIsNone(self.juge(p, "git add app/deployer.sh"))
+        p = self.mono("production-commandes: deployer.sh\nproduction-oui: non\n")
+        self.assertIsNone(self.juge(p, "bash app/deployer.sh"))
+        self.assertIn("deployer.sh", self.journal(p))
+
+    def test_le_hook_suit_le_reglage_pour_un_script_declare(self):
+        p = self.mono("production-commandes: deployer.sh\n")
+        sortie = self.hook(p, "bash app/deployer.sh")
+        self.assertEqual(json.loads(sortie)["hookSpecificOutput"]["permissionDecision"], "deny")
+        p = self.mono("production-commandes: deployer.sh\nproduction-oui: non\n")
+        self.assertEqual(self.hook(p, "bash app/deployer.sh"), "")
+        self.assertIn("deployer.sh", self.journal(p))
+
+
 if __name__ == "__main__":
     unittest.main()

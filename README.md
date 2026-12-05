@@ -209,6 +209,30 @@ par l'API GitHub. Les merges entre branches de travail et le push des seules
 étiquettes restent libres. Il ne dépend pas des réglages de chaque agent. Le
 garde de la Production juge en plus, et lui refuse sans laissez-passer.
 
+## Un projet peut mettre en ligne sans le oui de l'humain
+
+Décision du 05/12/2026 (0.19.29). Les règles d'un projet ferment sa Production
+(`production:`, `production-commandes:`) ; une clé de plus l'ouvre à son agent :
+
+```
+---
+production: main
+production-commandes: deployer.sh
+production-oui: non
+---
+```
+
+Avec `production-oui: non`, l'agent nommé (`production-agent`, ou à défaut
+l'agent du projet) met en ligne sans laissez-passer, et le garde des envois ne
+demande plus le clic pour les branches déclarées. Chaque geste laisse une ligne
+`libre` au journal de la Production (`~/.claude/production/<projet>.log` :
+heure, agent, commande). Un autre agent reste refusé ; une branche principale
+non déclarée, `gh pr merge` et le doute attendent toujours le clic. Les règles ne
+s'écrivent qu'à la demande de l'humain : il ouvre, lui seul.
+
+`production-commandes` nomme aussi un script quelconque : `deployer.sh` déclaré,
+`bash app/deployer.sh` est une mise en ligne, `cat deployer.sh` n'en est pas une.
+
 ## Les tâches Notion restent à jour (sur réglage)
 
 Éteinte par défaut ; un projet l'allume en posant `HARNAIS_TACHES` dans les

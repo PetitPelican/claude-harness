@@ -33,6 +33,12 @@ CE QUI PASSE : les commits ; le push d'une branche de travail ou des seules
 Le garde de la Production juge en plus, et lui REFUSE sans laissez-passer :
 un refus l'emporte sur une demande.
 
+MISE EN LIGNE LIBRE (0.19.29, décision du 05/12/2026) : un projet dont les règles
+portent `production-oui: non` ne demande plus le clic pour ses branches de
+production déclarées (`production:`), à l'agent qui a le droit de les pousser ;
+la garde de la Production journalise chaque geste. Les autres branches
+principales, `gh pr merge` et le doute attendent toujours.
+
 **fail-open** sur une entrée illisible : la commande suit ses réglages, comme avant.
 """
 import os
@@ -120,7 +126,7 @@ def _nom_cible(ref):
     return r.split("%", 1)[0]
 
 
-def _push_principal(args, dossier, courante, amont, prise):
+def _push_principal(args, dossier, courante, amont, prise, principales=PRINCIPALES):
     """La branche principale qu'un `git push <args>` touche, "?" dans le doute, ou None."""
     pos, toutes, tags, j = [], False, False, 0
     while j < len(args):
@@ -145,7 +151,7 @@ def _push_principal(args, dossier, courante, amont, prise):
         cible = (amont(dossier) if prise is None else "") or cour
         if not cible:
             return "?"
-        return cible if cible in PRINCIPALES else None
+        return cible if cible in principales else None
     for rs in refspecs:
         if "$" in rs or rs.startswith("%"):
             return "?"
@@ -158,12 +164,12 @@ def _push_principal(args, dossier, courante, amont, prise):
                 return "?"
             dst = cour
         nom = _nom_cible(dst)
-        if nom in PRINCIPALES:
+        if nom in principales:
             return nom
     return None
 
 
-def a_envoyer(cmd, base, courante=_courante, amont=_amont):
+def a_envoyer(cmd, base, courante=_courante, amont=_amont, principales=PRINCIPALES):
     """La raison si la ligne pousse ou fusionne vers une branche principale, sinon None."""
     jetons = P._jetons(cmd)
     cwd, prises, i = base, {}, 0
@@ -186,7 +192,8 @@ def a_envoyer(cmd, base, courante=_courante, amont=_amont):
             if verbe == "push":
                 if not ({"--dry-run", "-n"} & set(args)):
                     cle = os.path.normcase(dossier)
-                    vise = _push_principal(args, dossier, courante, amont, prises.get(cle))
+                    vise = _push_principal(args, dossier, courante, amont, prises.get(cle),
+                                           principales)
                     if vise == "?":
                         return "`git push` dont la branche visée ne se lit pas (variable, tête détachée)"
                     if vise is not None:
@@ -199,7 +206,7 @@ def a_envoyer(cmd, base, courante=_courante, amont=_amont):
                 if not ({"--abort", "--quit"} & set(args)):
                     cle = os.path.normcase(dossier)
                     recoit = prises[cle] if cle in prises else courante(dossier)
-                    if recoit in PRINCIPALES:
+                    if recoit in principales:
                         return "`git merge` vers `%s`, la branche principale" % recoit
         elif prog == "gh":
             mots = jetons[tete + 1:fin]
@@ -214,6 +221,17 @@ def a_envoyer(cmd, base, courante=_courante, amont=_amont):
     return None
 
 
+def _libres(depart):
+    """Les branches de production que ce projet met en ligne sans le oui (0.19.29)."""
+    r = P.reglage(depart)
+    if r is None or not r[5]:
+        return set()
+    nomme = r[2]
+    if nomme and P.agent_appelant(depart).lower() != nomme.lower():
+        return set()
+    return set(r[1])
+
+
 def juge(d):
     """La raison de demander le clic (`str`), ou None pour laisser la commande à ses réglages."""
     if not isinstance(d, dict) or d.get("tool_name") not in ("Bash", "PowerShell"):
@@ -225,7 +243,8 @@ def juge(d):
     if d.get("tool_name") == "PowerShell":
         cmd = cmd.replace("\\", "/")
     base = d.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    raison = a_envoyer(cmd, base)
+    raison = a_envoyer(cmd, base, principales=PRINCIPALES - _libres(
+        os.environ.get("CLAUDE_PROJECT_DIR") or base))
     if raison is None:
         return None
     return ("envoi : %s. Décision du 01/12/2026 : l'agent commite et pousse ses branches "
