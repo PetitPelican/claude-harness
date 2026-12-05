@@ -142,5 +142,55 @@ class Lanceur(unittest.TestCase):
             self.assertEqual((o.returncode, o.stdout), (0, b""), o.stderr)
 
 
+class Libre(unittest.TestCase):
+    """0.19.29 (décision du 05/12) : un projet en mise en ligne libre
+    (`production-oui: non`) ne demande plus le clic pour ses branches de production
+    déclarées ; la garde de la Production journalise le geste."""
+
+    def setUp(self):
+        import shutil
+        from unittest import mock
+        import adopte
+        self.h = os.path.realpath(tempfile.mkdtemp(prefix="envoi-"))
+        self.addCleanup(shutil.rmtree, self.h, True)
+        env = mock.patch.dict(os.environ, {"HOME": self.h, "USERPROFILE": self.h,
+                                           "CLAUDE_PLUGIN_DATA": os.path.join(self.h, "data")})
+        env.start()
+        self.addCleanup(env.stop)
+        self.p = os.path.join(self.h, "Solo")
+        os.makedirs(self.p)
+        subprocess.run(["git", "init", "-q", "-b", "main"], cwd=self.p, check=True)
+        with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
+            adopte.main([self.p, "--go"])
+        with open(os.path.join(self.p, "brain", "fact", "rules.md"), encoding="utf-8") as h:
+            self.corps = h.read()
+
+    def regles(self, entete):
+        with open(os.path.join(self.p, "brain", "fact", "rules.md"), "w", encoding="utf-8") as h:
+            h.write("---\n" + entete + "---\n" + self.corps)
+
+    def juge(self, cmd):
+        from unittest import mock
+        with mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": self.p}):
+            return envoi.juge({"tool_name": "Bash", "cwd": self.p, "tool_input": {"command": cmd}})
+
+    def test_la_branche_de_production_libre_part_sans_clic(self):
+        self.regles("production: main\nproduction-oui: non\n")
+        self.assertIsNone(self.juge("git push origin main"))
+        self.assertIsNone(self.juge("git push"))
+        self.assertIsNone(self.juge("git merge dev"))
+        # TÉMOIN : une branche principale non déclarée attend toujours.
+        self.assertIsNotNone(self.juge("git push origin master"))
+        self.assertIsNotNone(self.juge("gh pr merge 3"))
+
+    def test_temoins_le_clic_reste_ailleurs(self):
+        self.regles("production: main\n")
+        self.assertIsNotNone(self.juge("git push origin main"))
+        self.regles("production: main\nproduction-oui: non\nproduction-agent: OPS\n")
+        self.assertIsNotNone(self.juge("git push origin main"))
+        self.regles("production-oui: non\n")
+        self.assertIsNotNone(self.juge("git push origin main"))
+
+
 if __name__ == "__main__":
     unittest.main()
