@@ -1,0 +1,119 @@
+{
+  "harnais": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sh ./bin/harnais briefing",
+        "timeout": 25
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "sh ./bin/harnais briefing",
+        "timeout": 25
+      },
+      {
+        "type": "command",
+        "command": "sh ./bin/harnais projets",
+        "timeout": 20
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais garde-commande",
+            "timeout": 40
+          }
+        ]
+      },
+      {
+        "matcher": "view_file|read_file|grep_search",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais coffre",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "replace_file_content|edit_file|multi_replace_file_content|write_to_file|write_file|notebook_edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais consignes",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "invoke_subagent",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais sous-agent",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais journal",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "view_file|read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais usage",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais usage",
+            "timeout": 15
+          }
+        ]
+      },
+      {
+        "matcher": "run_command|view_file|read_file|grep_search",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais coffre-temoin",
+            "timeout": 20
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "sh ./bin/harnais attente",
+        "timeout": 50
+      },
+      {
+        "type": "command",
+        "command": "sh ./bin/harnais taches",
+        "timeout": 40
+      }
+    ]
+  }
+}
