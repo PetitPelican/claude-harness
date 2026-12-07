@@ -73,6 +73,7 @@ TABLE = {
     "versions":      ("versions", "main", "code"),
     "aligne":        ("aligne", "main", "code"),
     "outils":        ("outils", "main", "code"),
+    "antigravity-manifeste": ("antigravity", "ecrit", "code"),
 }
 
 AIDE = """harnais — le socle agentique
@@ -104,6 +105,8 @@ POSER LE HARNAIS SUR UN PROJET — le seul geste à connaître pour démarrer :
   outils       les outils de l'agent d'après sa fiche de profil : la fiche nomme des types,
                le projet nomme l'outil précis (`.claude/outils.json`), le paquet refuse le
                reste · à blanc par défaut · `--go` · `--types` (0.19.27)
+  antigravity-manifeste  le manifeste natif d'Antigravity, tiré de celui de Claude Code
+               à blanc par défaut · `--go` (0.20.0)
   version      la version du paquet, et l'état du code qui l'a produite
   laissez-passer  « <le oui de l'humain> » — ouvre la Production à l'agent nommé,
                pour la durée réglée ; journalisé
@@ -203,16 +206,23 @@ def main(argv):
     # Le dossier de ce fichier est déjà en tête de sys.path (c'est le script) :
     # `import usage` trouve py/usage.py, sans paquet ni installation.
     try:
-        module = __import__(nom_module)
-        fonction = getattr(module, nom_fonction)
         if facon in ("stdin", "stdin-code"):
             try:
                 texte = sys.stdin.read()
             except (OSError, UnicodeDecodeError):
                 texte = ""
-            rendu = fonction(texte)
+            # Un autre hôte que Claude Code (0.20.0) : Antigravity donne et attend une
+            # autre forme. Le traducteur rejoue la garde au format Claude, une seule
+            # fois (`HARNAIS_TRADUIT` : la garde rejouée ne se retraduit pas).
+            if '"hookEventName"' in texte:
+                import os
+                if not os.environ.get("HARNAIS_TRADUIT"):
+                    import antigravity
+                    if antigravity.est_de_lui(texte):
+                        return antigravity.joue(sous, texte)
+            rendu = getattr(__import__(nom_module), nom_fonction)(texte)
         else:
-            rendu = fonction(argv[1:])
+            rendu = getattr(__import__(nom_module), nom_fonction)(argv[1:])
     except SystemExit:
         raise
     except Exception as e:      # noqa — un hook ne doit jamais mourir en silence

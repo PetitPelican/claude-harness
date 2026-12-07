@@ -273,6 +273,41 @@ l'ouvre par `en-plus`, et `--force` passe outre. Un type que le projet ne
 nomme pas est signalé, jamais deviné. Le gain affiché est un plafond, pas une
 mesure.
 
+## Le harnais sous Antigravity (agents Gemini)
+
+Décision du 07/12/2026 (0.20.0) : le même paquet garde un agent Gemini lancé
+par Antigravity. Mesuré dans de vraies sessions (commande `agy` 1.5.18) : le
+briefing est reçu, un envoi vers la Production est refusé avec son motif, un
+`CLAUDE.md` ne s'écrit pas, et la fin de tour renvoie l'agent tant que son todo
+n'est pas à jour.
+
+```
+agy plugin install <dossier du paquet>
+```
+
+Antigravity ne décrit pas un crochet comme Claude Code et ne lit pas ses
+réponses. Le lanceur reconnaît sa charge, rejoue la garde au format Claude
+dans un second processus et rend la réponse dans sa forme :
+
+| Chez Claude Code | Chez Antigravity | Ce qui part |
+|---|---|---|
+| début de session | début de session | le briefing, puis les `CLAUDE.md` (machine, dossiers parents, projet) qu'Antigravity ne lit pas seul |
+| message de l'humain | premier appel du modèle d'un tour | le briefing, la bascule de projet |
+| avant un outil | avant un outil | commandes, lectures, écritures, sous-agents : refus, demande ou rien |
+| après un outil | après un outil | le journal des commits, l'usage de la mémoire |
+| fin de tour | fin de tour | les gardes de fin de tour : un renvoi fait repartir l'agent |
+
+Sans équivalent, donc pas câblé : le refus de permission, la garde des
+questions aux boutons, celles des pages publiées et des sessions. La règle
+« sous-agents au modèle du forfait » se tait (elle nomme des modèles Claude).
+Rien à dire s'écrit par rien : un `{}` avant un outil y est lu comme un refus.
+
+Le manifeste natif (`.antigravity-plugin/plugin.json`, `hooks.json` à la
+racine) est tiré de `hooks/hooks.json` par `harnais antigravity-manifeste
+--go` ; un essai refuse un paquet où les deux ne disent pas la même chose.
+Sous Windows les crochets partent par `sh` : Git pour Windows doit être dans
+le chemin, comme pour Claude Code.
+
 ## Savoir ce qui tourne vraiment
 
     harnais equipe-vue --racine ~/Agentic

@@ -1,0 +1,411 @@
+# -*- coding: utf-8 -*-
+"""LE TRADUCTEUR ANTIGRAVITY — les gardes du paquet sous un autre hôte.
+
+Décision du 07/12/2026 : faire tourner le harnais sous Antigravity (agents
+Gemini) comme sous Claude Code. Mesuré le même jour dans de vraies sessions
+(commande `agy` 1.5.18) :
+
+  · Antigravity sait charger le paquet (`agy plugin install`) et a les mêmes
+    moments : début de session, avant un outil, après un outil, fin de tour,
+    plus `PreInvocation` (avant chaque appel du modèle) ;
+  · mais il ne parle pas comme Claude Code. L'ENTRÉE d'un crochet est
+    `{"hookEventName", "toolCall": {"name", "args"}, "cwd", "workspacePaths"…}`
+    — nos gardes n'y reconnaissent rien et laissent tout passer. La SORTIE au
+    format Claude (`hookSpecificOutput`) n'est pas lue : l'outil échoue sur une
+    erreur de lecture.
+
+Ce module traduit dans les deux sens, À LA FRONTIÈRE DU PROCESSUS : il rejoue
+la garde dans un second Python avec une charge au format Claude, lit ce qu'elle
+a écrit et son code de sortie, et rend la réponse au format Antigravity. Un
+second processus, et non un appel dans le même : plusieurs gardes sortent par
+`sys.exit`, et la garde des commandes par un minuteur qui termine le processus
+— une capture « en mémoire » perdrait leur refus, et un refus perdu est une
+commande qui passe.
+
+CE QUI SE TRADUIT (sortie Claude → sortie Antigravity) :
+  avant un outil   refus / demande / accord → `{"decision": deny|ask|allow, "reason"}`
+                   code 2 → refus, le motif est ce que la garde a écrit en erreur
+                   RIEN À DIRE → RIEN D'ÉCRIT. Jamais `{}` : mesuré, `{}` est
+                   lu comme un refus sans motif.
+  après un outil   `{}` (Antigravity n'attend rien d'autre) ; la note de la
+                   garde part sur la sortie d'erreur
+  début de session, premier appel du modèle d'un tour
+                   le texte de la garde → une consigne injectée (`injectSteps`)
+  fin de tour      un renvoi (`decision: block`, ou code 2) → `{"decision": "continue"}`
+
+`PreInvocation` part à CHAQUE appel du modèle : seul le premier d'un tour
+(`invocationNum` 0) est le « message de l'humain » de Claude Code ; les autres
+ne jouent aucune garde.
+"""
+import json
+import os
+import subprocess
+import sys
+
+# L'outil d'Antigravity → l'outil que nos gardes connaissent.
+OUTILS = {
+    "run_command": "Bash",
+    "read_file": "Read", "view_file": "Read",
+    "grep_search": "Grep",
+    "write_file": "Write", "write_to_file": "Write",
+    "replace_file_content": "Edit", "edit_file": "Edit", "multi_replace_file_content": "Edit",
+    "notebook_edit": "NotebookEdit",
+    "invoke_subagent": "Agent",
+}
+MOMENTS = {"PreInvocation": "UserPromptSubmit"}
+# Les noms d'arguments se lisent largement : seuls `Path`, `CommandLine` et
+# `Content` ont été vus (07/12/2026) ; les autres sont ceux de la documentation.
+_CHEMIN = ("Path", "AbsolutePath", "TargetFile", "FilePath", "File")
+_CONTENU = ("Content", "CodeContent", "NewContent")
+_ANCIEN = ("OldString", "TargetContent", "Old")
+_NOUVEAU = ("NewString", "ReplacementContent", "New")
+_MOTIF = ("Query", "Pattern")
+_OU = ("SearchPath", "SearchDirectory", "Path")
+_CONSIGNE = ("Prompt", "Task", "Instructions", "Message")
+DELAI = 60
+
+
+def est_de_lui(texte):
+    """La charge vient-elle d'Antigravity ? Claude Code écrit `hook_event_name` ; les
+    deux clés se lisent au premier niveau (un fichier qui en parle ne trompe pas)."""
+    if '"hookEventName"' not in texte:
+        return False
+    try:
+        d = json.loads(texte)
+    except (ValueError, RecursionError):
+        return False
+    return (isinstance(d, dict) and isinstance(d.get("hookEventName"), str)
+            and "hook_event_name" not in d and "conversationId" in d)
+
+
+def _premier(args, noms):
+    for n in noms:
+        v = args.get(n)
+        if isinstance(v, str) and v:
+            return v
+    return None
+
+
+def projet(d):
+    """Le dossier de l'agent : son premier dossier de travail, sinon là où il est."""
+    w = d.get("workspacePaths")
+    if isinstance(w, list) and w and isinstance(w[0], str) and w[0]:
+        return w[0]
+    c = d.get("cwd")
+    return c if isinstance(c, str) and c else os.getcwd()
+
+
+def entree(d):
+    """La charge d'Antigravity, dans la forme que Claude Code donne à un crochet."""
+    moment = d.get("hookEventName") or ""
+    out = {
+        "hook_event_name": MOMENTS.get(moment, moment),
+        "session_id": d.get("conversationId") or "",
+        "cwd": d.get("cwd") or projet(d),
+        "hote": "antigravity",
+    }
+    tc = d.get("toolCall")
+    if isinstance(tc, dict):
+        nom = tc.get("name") or ""
+        args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+        outil = OUTILS.get(nom, nom)
+        ti = dict(args)
+        if outil == "Bash":
+            ti["command"] = args.get("CommandLine") if isinstance(args.get("CommandLine"), str) else ""
+            if isinstance(args.get("Cwd"), str) and args["Cwd"]:
+                out["cwd"] = args["Cwd"]
+        elif outil in ("Read", "Write", "Edit", "NotebookEdit"):
+            ti["file_path"] = _premier(args, _CHEMIN) or ""
+            if outil == "Write":
+                ti["content"] = _premier(args, _CONTENU) or ""
+            if outil == "Edit":
+                ti["old_string"] = _premier(args, _ANCIEN) or ""
+                ti["new_string"] = _premier(args, _NOUVEAU) or _premier(args, _CONTENU) or ""
+        elif outil == "Grep":
+            ti["pattern"] = _premier(args, _MOTIF) or ""
+            ti["path"] = _premier(args, _OU) or ""
+        elif outil == "Agent":
+            ti["prompt"] = _premier(args, _CONSIGNE) or ""
+        out["tool_name"] = outil
+        out["tool_input"] = ti
+        out["tool_use_id"] = tc.get("id") or ""
+        if moment == "PostToolUse":
+            out["tool_response"] = {"error": d.get("error") or ""}
+    if moment == "PreInvocation":
+        out["prompt"] = d.get("lastUserInput") or ""
+    if moment == "SessionStart":
+        out["source"] = "startup"
+    if moment == "Stop":
+        # `continuationActive` reste faux au second arrêt (mesuré) : le compteur fait foi.
+        n = d.get("executionNum")
+        out["stop_hook_active"] = bool(d.get("continuationActive")) or (isinstance(n, int) and n > 0)
+        dernier = dernier_message(d.get("transcriptPath"))
+        if dernier:
+            out["last_assistant_message"] = dernier
+    return out
+
+
+def dernier_message(chemin):
+    """Le dernier texte du modèle, lu dans le journal d'Antigravity. Illisible → vide."""
+    if not isinstance(chemin, str) or not chemin:
+        return ""
+    try:
+        with open(chemin, "rb") as f:
+            taille = os.fstat(f.fileno()).st_size
+            f.seek(max(0, taille - 2000000))
+            brut = f.read().decode("utf-8", "replace")
+    except (OSError, ValueError):
+        return ""
+    for l in reversed(brut.splitlines()):
+        try:
+            e = json.loads(l)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(e, dict) and e.get("source") == "MODEL" and e.get("type") == "PLANNER_RESPONSE":
+            c = e.get("content")
+            if isinstance(c, str) and c.strip():
+                return c
+            if e.get("tool_calls"):
+                continue
+    return ""
+
+
+def _lit(sorti):
+    """(verdict, motif, contexte) d'après ce qu'une garde a écrit pour Claude Code."""
+    sorti = (sorti or "").strip()
+    if not sorti:
+        return None, "", ""
+    try:
+        j = json.loads(sorti)
+    except (ValueError, RecursionError):
+        return None, "", sorti          # du texte nu : un contexte, comme sous Claude Code
+    if not isinstance(j, dict):
+        return None, "", sorti
+    hso = j.get("hookSpecificOutput") if isinstance(j.get("hookSpecificOutput"), dict) else {}
+    verdict = hso.get("permissionDecision")
+    motif = hso.get("permissionDecisionReason") or j.get("reason") or ""
+    if j.get("decision") == "block":
+        verdict = "block"
+    contexte = hso.get("additionalContext") or j.get("systemMessage") or ""
+    return verdict, motif if isinstance(motif, str) else "", contexte if isinstance(contexte, str) else ""
+
+
+def _consigne(texte):
+    return {"injectSteps": [{"systemMessage": {"systemMessage": texte}}]}
+
+
+def sortie(moment, sorti, erreur, code):
+    """Ce qu'Antigravity doit lire, en texte. "" = ne rien écrire (rien à dire)."""
+    verdict, motif, contexte = _lit(sorti)
+    refus = verdict in ("deny", "block") or code == 2
+    if refus and not motif:
+        motif = (erreur or "").strip() or contexte or "refusé par le harnais"
+    if moment == "PreToolUse":
+        if refus:
+            return json.dumps({"decision": "deny", "reason": motif}, ensure_ascii=True)
+        if verdict in ("ask", "allow"):
+            return json.dumps({"decision": verdict, "reason": motif}, ensure_ascii=True)
+        return ""
+    if moment == "PostToolUse":
+        return "{}"
+    if moment in ("SessionStart", "PreInvocation"):
+        if refus and moment == "PreInvocation":
+            return json.dumps({"injectSteps": [{"errorMessage": {"userMessage": motif}}],
+                               "terminationBehavior": "terminate"}, ensure_ascii=True)
+        texte = contexte or (motif if refus else "")
+        return json.dumps(_consigne(texte), ensure_ascii=True) if texte else ""
+    if moment == "Stop":
+        if refus:
+            return json.dumps({"decision": "continue", "reason": motif}, ensure_ascii=True)
+        return ""
+    return ""
+
+
+CONSIGNES_MAX = 30000
+
+
+def consignes(dossier, maison=None):
+    """Les `CLAUDE.md` que Claude Code charge d'office et qu'Antigravity ne lit
+    pas (il lit `AGENTS.md` et `GEMINI.md`) : celui de la machine, puis ceux des
+    dossiers parents, du plus large au projet. Injectés au début de session,
+    pour que l'agent Gemini reçoive les mêmes consignes que l'agent Claude."""
+    if maison is None:
+        maison = os.environ.get("HOME") or os.environ.get("USERPROFILE") or ""
+    fichiers = []
+    if maison:
+        fichiers.append(os.path.join(maison, ".claude", "CLAUDE.md"))
+    chaine, d = [], os.path.abspath(dossier)
+    for _ in range(8):
+        chaine.append(os.path.join(d, "CLAUDE.md"))
+        parent = os.path.dirname(d)
+        if parent == d or (maison and os.path.normcase(d) == os.path.normcase(os.path.abspath(maison))):
+            break
+        d = parent
+    fichiers.extend(reversed(chaine))
+    blocs, total = [], 0
+    for f in fichiers:
+        try:
+            with open(f, encoding="utf-8") as h:
+                t = h.read().strip()
+        except (OSError, ValueError):
+            continue
+        if not t or total >= CONSIGNES_MAX:
+            continue
+        t = t[:CONSIGNES_MAX - total]
+        total += len(t)
+        blocs.append("── %s ──\n%s" % (f, t))
+    if not blocs:
+        return ""
+    return ("CONSIGNES DE L'ATELIER — ces fichiers CLAUDE.md valent pour toi comme pour un agent "
+            "Claude ; suis-les comme tes propres règles.\n\n" + "\n\n".join(blocs))
+
+
+def joue(sous, texte):
+    """Rejoue la garde `sous` au format Claude et écrit la réponse d'Antigravity.
+    Rend le code de sortie du crochet (0 : Antigravity lit la sortie)."""
+    try:
+        d = json.loads(texte)
+    except (ValueError, RecursionError):
+        return 0
+    if not isinstance(d, dict):
+        return 0
+    moment = d.get("hookEventName") or ""
+    if moment == "PreInvocation" and d.get("invocationNum") != 0:
+        return 0
+    env = dict(os.environ)
+    env["CLAUDE_PROJECT_DIR"] = projet(d)
+    env["HARNAIS_HOTE"] = "antigravity"
+    env["HARNAIS_TRADUIT"] = "1"
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env["CLAUDE_PLUGIN_ROOT"] = env.get("PLUGIN_ROOT") or racine
+    if env.get("PLUGIN_DATA"):
+        env["CLAUDE_PLUGIN_DATA"] = env["PLUGIN_DATA"]
+    env["PYTHONIOENCODING"] = "utf-8"
+    cmd = [sys.executable, "-S", "-E", os.path.join(racine, "py", "main.py"), sous]
+    try:
+        r = subprocess.run(cmd, input=json.dumps(entree(d), ensure_ascii=False).encode("utf-8"),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=DELAI,
+                           cwd=projet(d) if os.path.isdir(projet(d)) else None)
+        sorti = r.stdout.decode("utf-8", "replace")
+        erreur = r.stderr.decode("utf-8", "replace")
+        code = r.returncode
+    except subprocess.TimeoutExpired:
+        sorti, erreur, code = "", "harnais : la garde « %s » n'a pas fini de juger en %d s." % (sous, DELAI), 1
+    except OSError as e:
+        sorti, erreur, code = "", "harnais : la garde « %s » n'a pas pu partir (%s)." % (sous, e), 1
+    if moment == "SessionStart" and sous == "briefing":
+        plus = consignes(projet(d))
+        if plus:
+            _, _, ctx = _lit(sorti)
+            sorti = (ctx + "\n\n" if ctx else "") + plus
+    rendu = sortie(moment, sorti, erreur, code)
+    if erreur.strip() and not (moment in ("PreToolUse", "Stop") and code == 2):
+        sys.stderr.write(erreur if erreur.endswith("\n") else erreur + "\n")
+    _, _, contexte = _lit(sorti)
+    if moment == "PostToolUse" and contexte:
+        sys.stderr.write("harnais : %s\n" % contexte)
+    if rendu:
+        sys.stdout.write(rendu + "\n")
+    return 0
+
+
+# ── le manifeste natif ──────────────────────────────────────────────────
+# Antigravity sait convertir un paquet Claude Code à l'installation, mais sa
+# conversion écrit des commandes `sh` que l'invite de Windows ne lit pas et
+# saute le moment « message de l'humain ». Le paquet livre donc SON manifeste
+# (`.antigravity-plugin/plugin.json` et `hooks.json` à la racine), tiré de
+# `hooks/hooks.json` par `crochets()` : une seule liste à tenir, un essai
+# vérifie que les deux fichiers disent la même chose.
+
+VERS_LUI = {
+    "Bash": ("run_command",),
+    "Read": ("view_file", "read_file"),
+    "Grep": ("grep_search",),
+    "Edit": ("replace_file_content", "edit_file", "multi_replace_file_content"),
+    "MultiEdit": ("multi_replace_file_content",),
+    "Write": ("write_to_file", "write_file"),
+    "NotebookEdit": ("notebook_edit",),
+    "Agent": ("invoke_subagent",),
+    "Task": ("invoke_subagent",),
+}
+MOMENTS_VERS_LUI = {"SessionStart": "SessionStart", "UserPromptSubmit": "PreInvocation",
+                    "PreToolUse": "PreToolUse", "PostToolUse": "PostToolUse", "Stop": "Stop"}
+NOM = "harnais"
+
+
+def _sous(commande):
+    import re
+    m = re.search(r'exec sh "\$b" ([\w-]+)', commande or "")
+    return m.group(1) if m else None
+
+
+def crochets(claude):
+    """Le `hooks.json` d'Antigravity, d'après celui de Claude Code (`{"hooks": …}`).
+    Un moment ou un outil sans équivalent ne produit rien."""
+    out = {}
+    for moment, groupes in (claude.get("hooks") or {}).items():
+        lui = MOMENTS_VERS_LUI.get(moment)
+        if lui is None:
+            continue
+        for g in groupes:
+            outils = []
+            for o in (g.get("matcher") or "").split("|"):
+                for t in VERS_LUI.get(o.strip(), ()):
+                    if t not in outils:
+                        outils.append(t)
+            if lui in ("PreToolUse", "PostToolUse") and not outils:
+                continue
+            mains = []
+            for h in g.get("hooks") or []:
+                sous = _sous(h.get("command"))
+                if sous:
+                    # Deux Python par crochet (le traducteur, puis la garde) : dix secondes de plus.
+                    mains.append({"type": "command", "command": "sh ./bin/harnais %s" % sous,
+                                  "timeout": int(h.get("timeout") or 30) + 10})
+            if not mains:
+                continue
+            if lui in ("PreToolUse", "PostToolUse"):
+                out.setdefault(lui, []).append({"matcher": "|".join(outils), "hooks": mains})
+            else:
+                out.setdefault(lui, []).extend(mains)
+    return {NOM: out}
+
+
+def _racine():
+    return os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def manifeste():
+    """(plugin.json, hooks.json) d'Antigravity, en texte, tels que le paquet doit les livrer."""
+    r = _racine()
+    with open(os.path.join(r, ".claude-plugin", "plugin.json"), encoding="utf-8") as f:
+        p = json.load(f)
+    with open(os.path.join(r, "hooks", "hooks.json"), encoding="utf-8") as f:
+        h = json.load(f)
+    auteur = p.get("author")
+    plugin = {"name": p.get("name") or NOM, "version": p.get("version") or "",
+              "description": p.get("description") or ""}
+    if auteur:
+        plugin["author"] = auteur
+    ecrit = lambda x: json.dumps(x, ensure_ascii=False, indent=2) + "\n"
+    return ecrit(plugin), ecrit(crochets(h))
+
+
+def ecrit(args):
+    """`harnais antigravity-manifeste [--go]` : montre, ou écrit, le manifeste natif."""
+    plugin, hooks = manifeste()
+    cibles = ((os.path.join(_racine(), ".antigravity-plugin", "plugin.json"), plugin),
+              (os.path.join(_racine(), "hooks.json"), hooks))
+    go = "--go" in args
+    for chemin, texte in cibles:
+        try:
+            with open(chemin, encoding="utf-8", newline="") as f:
+                pareil = f.read() == texte
+        except OSError:
+            pareil = False
+        if go and not pareil:
+            os.makedirs(os.path.dirname(chemin), exist_ok=True)
+            with open(chemin, "w", encoding="utf-8", newline="\n") as f:
+                f.write(texte)
+        sys.stdout.write("%s %s\n" % ("à jour  " if pareil else ("écrit   " if go else "À ÉCRIRE"), chemin))
+    return 0

@@ -170,6 +170,10 @@ _PALIERS = ("userRateLimitTier", "organizationRateLimitTier", "seatTier")
 
 def forfait():
     """« pro », « max », ou None si on ne sait pas."""
+    # Sous un autre hôte que Claude Code (0.20.0), la règle ne dit rien : `sonnet`
+    # et `opus` n'y nomment aucun modèle, et le forfait Claude n'y décide de rien.
+    if os.environ.get("HARNAIS_HOTE", "").strip().lower() == "antigravity":
+        return None
     v = os.environ.get("HARNAIS_FORFAIT", "").strip().lower()
     if v in MODELE_DU_FORFAIT:
         return v
