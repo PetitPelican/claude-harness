@@ -302,6 +302,34 @@ questions aux boutons, celles des pages publiées et des sessions. La règle
 « sous-agents au modèle du forfait » se tait (elle nomme des modèles Claude).
 Rien à dire s'écrit par rien : un `{}` avant un outil y est lu comme un refus.
 
+Ce qu'Antigravity fait d'un crochet qui se tient mal, mesuré le 07/12/2026 en
+session réelle (`agy` 1.5.18, crochet de projet, avant une écriture) :
+
+| Le crochet… | L'outil… |
+|---|---|
+| rend `deny` | est refusé, motif transmis au modèle |
+| sort en erreur (1 ou 2), dépasse son délai, écrit autre chose que du JSON, une décision inconnue, ou la forme de Claude Code | **part quand même** |
+| rend `{}` | est refusé, sans motif |
+| rend `ask` | part sans demande si un accord est en cache ou si le mode accepte |
+| rend `force_ask` | attend le clic, même pour une lecture |
+
+D'où trois règles du traducteur (0.20.1). Une garde qui demande part en
+`force_ask` : sans cela un envoi vers `main` pouvait partir sans clic. Une
+garde qui refuse par son code de sortie est traduite en `deny` écrit, puisque
+le code seul ne refuse rien ici. Et les gardes de l'irréversible — commandes
+(Production, envois), consignes — écrivent un refus quand elles ne peuvent pas
+juger : garde qui plante, qui ne part pas, qui ne finit pas, traducteur en
+panne, Python absent (le lanceur l'écrit lui-même). Leur délai finit avant
+celui que l'hôte laisse au crochet, sinon le refus ne s'écrirait jamais. Les
+autres gardes en panne laissent passer : une panne ne doit pas arrêter un
+agent pour une lecture. Le prix est dit : un défaut dans l'une de ces gardes
+arrête les commandes ou les écritures d'un agent Gemini jusqu'à sa correction.
+Ce qui reste ouvert : un `sh` absent, un Python présent mais qui ne démarre
+pas — rien du paquet ne tourne alors pour l'écrire. Ce tableau vaut pour la
+version mesurée ;
+d'autres mesures publiées, sur des versions plus anciennes, disent l'inverse
+pour le délai et la décision inconnue — à remesurer à chaque montée d'`agy`.
+
 Le manifeste natif (`.antigravity-plugin/plugin.json`, `hooks.json` à la
 racine) est tiré de `hooks/hooks.json` par `harnais antigravity-manifeste
 --go` ; un essai refuse un paquet où les deux ne disent pas la même chose.
