@@ -108,8 +108,14 @@ class Sortie(unittest.TestCase):
                          {"decision": "deny", "reason": "non"})
         demande = json.dumps({"hookSpecificOutput": {"permissionDecision": "ask",
                                                      "permissionDecisionReason": "clic"}})
+        # Une garde qui demande veut un clic à chaque fois : chez Antigravity `ask`
+        # se tait dès qu'un accord est en cache ou que le mode accepte, `force_ask` non.
         self.assertEqual(json.loads(A.sortie("PreToolUse", demande, "", 0)),
-                         {"decision": "ask", "reason": "clic"})
+                         {"decision": "force_ask", "reason": "clic"})
+        accord = json.dumps({"hookSpecificOutput": {"permissionDecision": "allow",
+                                                    "permissionDecisionReason": "vu"}})
+        self.assertEqual(json.loads(A.sortie("PreToolUse", accord, "", 0)),
+                         {"decision": "allow", "reason": "vu"})
         # Une garde qui sort en 2 refuse, et son motif est ce qu'elle a écrit en erreur.
         self.assertEqual(json.loads(A.sortie("PreToolUse", "", "mind-guard : non\n", 2)),
                          {"decision": "deny", "reason": "mind-guard : non"})
@@ -300,6 +306,110 @@ class ParLeLanceur(unittest.TestCase):
     def test_apres_un_outil_la_reponse_est_vide(self):
         o = self.lance("journal", self.ici("PostToolUse", toolCall=outil("run_command", CommandLine="ls")))
         self.assertEqual((o.returncode, o.stdout.strip()), (0, b"{}"), o.stderr)
+
+
+class Panne(unittest.TestCase):
+    """Décision du 07/12/2026 : Antigravity laisse passer le geste quand un
+    crochet plante, dépasse son délai ou ne part pas (mesuré, agy 1.5.18). Les
+    gardes de l'irréversible — Production, envois, consignes — écrivent donc un
+    refus quand elles ne peuvent pas juger ; les autres laissent passer."""
+
+    def test_une_garde_de_l_irreversible_en_panne_refuse(self):
+        for sous in ("garde-commande", "consignes", "production", "envoi"):
+            r = json.loads(A.sortie("PreToolUse", "", "Traceback : boum", 1, sous))
+            self.assertEqual(r["decision"], "deny", sous)
+            self.assertIn("en panne", r["reason"])
+            self.assertIn(sous, r["reason"])
+            self.assertIn("boum", r["reason"])
+
+    def test_les_autres_gardes_en_panne_laissent_passer(self):
+        for sous in ("coffre", "sous-agent", None):
+            self.assertEqual(A.sortie("PreToolUse", "", "Traceback : boum", 1, sous), "", sous)
+
+    def test_une_garde_qui_a_juge_n_est_pas_en_panne(self):
+        self.assertEqual(A.sortie("PreToolUse", "", "", 0, "garde-commande"), "")
+        r = json.loads(A.sortie("PreToolUse", "", "production : non", 2, "garde-commande"))
+        self.assertEqual(r, {"decision": "deny", "reason": "production : non"})
+
+    def test_hors_avant_un_outil_la_panne_ne_refuse_rien(self):
+        self.assertEqual(A.sortie("Stop", "", "Traceback : boum", 1, "garde-commande"), "")
+        self.assertEqual(A.sortie("PostToolUse", "", "Traceback : boum", 1, "garde-commande"), "{}")
+
+    def test_le_delai_de_la_garde_finit_avant_celui_de_l_hote(self):
+        # Passé son délai, Antigravity coupe le crochet et laisse passer : la garde
+        # doit avoir répondu avant, sinon son refus ne s'écrit jamais.
+        with open(os.path.join(RACINE, "hooks.json"), encoding="utf-8") as f:
+            d = json.load(f)[A.NOM]
+        vus = 0
+        for moment, groupes in d.items():
+            for g in groupes:
+                for h in g.get("hooks") or [g]:
+                    sous = h["command"].split()[-1]
+                    self.assertLessEqual(A.delai(sous, moment), h["timeout"] - 5, (moment, sous))
+                    self.assertGreaterEqual(A.delai(sous, moment), 3, (moment, sous))
+                    vus += 1
+        self.assertGreater(vus, 8)
+        self.assertGreaterEqual(A.delai("inconnue", "PreToolUse"), 3)
+
+    def joue(self, sous, **faux):
+        d = charge("PreToolUse", toolCall=outil("run_command", CommandLine="ls"))
+        sorti = io.StringIO()
+        with mock.patch.multiple(A, **faux) if faux else contextlib.nullcontext(),                 contextlib.redirect_stdout(sorti), contextlib.redirect_stderr(io.StringIO()):
+            code = A.joue(sous, json.dumps(d))
+        return code, sorti.getvalue().strip()
+
+    def test_la_garde_qui_ne_part_pas_ou_ne_finit_pas(self):
+        for panne in (subprocess.TimeoutExpired("garde", 1), OSError("introuvable")):
+            with mock.patch.object(A.subprocess, "run", side_effect=panne):
+                code, sorti = self.joue("garde-commande")
+                self.assertEqual(code, 0)
+                self.assertEqual(json.loads(sorti)["decision"], "deny", panne)
+                self.assertIn("en panne", json.loads(sorti)["reason"])
+                # Témoin : une garde hors de la liste, dans la même panne, se tait.
+                self.assertEqual(self.joue("coffre"), (0, ""))
+
+    def test_le_traducteur_lui_meme_en_panne(self):
+        boum = mock.Mock(side_effect=RuntimeError("boum"))
+        code, sorti = self.joue("consignes", entree=boum)
+        self.assertEqual(code, 0)
+        r = json.loads(sorti)
+        self.assertEqual(r["decision"], "deny")
+        self.assertIn("boum", r["reason"])
+        with self.assertRaises(RuntimeError):
+            self.joue("coffre", entree=boum)
+
+
+class LanceurSansPython(unittest.TestCase):
+    """Sans Python le lanceur rend un code de sortie. Claude Code lit ce code,
+    Antigravity non : sous lui, les gardes de l'irréversible écrivent leur refus."""
+
+    def lance(self, sous, hote):
+        env = dict(os.environ, HARNAIS_PYTHON=os.path.join(RACINE, "nulle-part", "python"))
+        for k in ("PLUGIN_ROOT", "CLAUDE_PLUGIN_ROOT"):
+            env.pop(k, None)
+        env["PLUGIN_ROOT" if hote == "antigravity" else "CLAUDE_PLUGIN_ROOT"] = RACINE
+        return subprocess.run(["sh", LANCEUR, sous], input=b"{}", env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+
+    def test_sous_antigravity_l_irreversible_refuse_par_ecrit(self):
+        for sous in ("garde-commande", "consignes"):
+            o = self.lance(sous, "antigravity")
+            self.assertEqual(o.returncode, 0, o.stderr)
+            r = json.loads(o.stdout.decode("utf-8"))
+            self.assertEqual(r["decision"], "deny")
+            self.assertIn("Python", r["reason"])
+            self.assertIn(b"Python", o.stderr)
+
+    def test_sous_antigravity_les_autres_gardent_leur_code(self):
+        o = self.lance("coffre", "antigravity")
+        self.assertEqual((o.returncode, o.stdout.strip()), (2, b""))
+        o = self.lance("usage", "antigravity")
+        self.assertEqual((o.returncode, o.stdout.strip()), (1, b""))
+
+    def test_sous_claude_code_rien_ne_change(self):
+        o = self.lance("garde-commande", "claude")
+        self.assertEqual((o.returncode, o.stdout.strip()), (2, b""))
+        self.assertIn(b"Python", o.stderr)
 
 
 if __name__ == "__main__":

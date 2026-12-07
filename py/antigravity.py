@@ -62,7 +62,41 @@ _NOUVEAU = ("NewString", "ReplacementContent", "New")
 _MOTIF = ("Query", "Pattern")
 _OU = ("SearchPath", "SearchDirectory", "Path")
 _CONSIGNE = ("Prompt", "Task", "Instructions", "Message")
-DELAI = 60
+DELAI = 14          # quand le manifeste ne dit rien du crochet
+MARGE = 6           # ce qu'il faut garder pour démarrer, traduire et écrire la réponse
+
+# Décision du 07/12/2026. Mesuré en session réelle (agy 1.5.18) : un crochet qui
+# plante, dépasse son délai ou ne part pas LAISSE PASSER le geste. Les gardes de
+# l'irréversible — Production, envois vers la branche principale, consignes —
+# écrivent donc un refus quand elles ne peuvent pas juger. Les autres laissent
+# passer : une panne ne doit pas arrêter tout un agent pour une lecture.
+FERMEES = ("garde-commande", "consignes", "production", "envoi")
+
+
+def panne(sous, detail):
+    """Le refus d'une garde qui n'a pas pu juger, dit pour que l'agent le rapporte."""
+    lignes = [l.strip() for l in (detail or "").splitlines() if l.strip()]
+    return ("harnais : la garde « %s » est en panne et n'a pas pu juger ce geste. Elle protège "
+            "de l'irréversible : le geste est refusé par précaution. Ne le tente pas par un autre "
+            "chemin ; dis-le à l'humain, avec ce détail : %s"
+            % (sous, (lignes[-1] if lignes else "aucun")[:300]))
+
+
+def delai(sous, moment):
+    """Le temps laissé à la garde : MOINS que celui que l'hôte laisse au crochet
+    (manifeste natif). Passé le sien, Antigravity coupe et laisse passer — une
+    garde qui répond après n'a rien refusé."""
+    racine = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        with open(os.path.join(racine, "hooks.json"), encoding="utf-8") as f:
+            groupes = (json.load(f).get(NOM) or {}).get(moment) or []
+        for g in groupes:
+            for h in g.get("hooks") or [g]:
+                if str(h.get("command") or "").split()[-1:] == [sous]:
+                    return max(3, int(h.get("timeout") or 30) - MARGE)
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return DELAI
 
 
 def est_de_lui(texte):
@@ -194,8 +228,10 @@ def _consigne(texte):
     return {"injectSteps": [{"systemMessage": {"systemMessage": texte}}]}
 
 
-def sortie(moment, sorti, erreur, code):
+def sortie(moment, sorti, erreur, code, sous=None):
     """Ce qu'Antigravity doit lire, en texte. "" = ne rien écrire (rien à dire)."""
+    if moment == "PreToolUse" and sous in FERMEES and code not in (0, 2):
+        return json.dumps({"decision": "deny", "reason": panne(sous, erreur)}, ensure_ascii=True)
     verdict, motif, contexte = _lit(sorti)
     refus = verdict in ("deny", "block") or code == 2
     if refus and not motif:
@@ -203,8 +239,13 @@ def sortie(moment, sorti, erreur, code):
     if moment == "PreToolUse":
         if refus:
             return json.dumps({"decision": "deny", "reason": motif}, ensure_ascii=True)
-        if verdict in ("ask", "allow"):
-            return json.dumps({"decision": verdict, "reason": motif}, ensure_ascii=True)
+        if verdict == "ask":
+            # Mesuré (agy 1.5.18) : `ask` respecte les accords déjà donnés et le mode
+            # de la session — une écriture en mode « accept-edits » part sans un mot.
+            # Une garde qui demande veut le clic : `force_ask` le pose toujours.
+            return json.dumps({"decision": "force_ask", "reason": motif}, ensure_ascii=True)
+        if verdict == "allow":
+            return json.dumps({"decision": "allow", "reason": motif}, ensure_ascii=True)
         return ""
     if moment == "PostToolUse":
         return "{}"
@@ -272,6 +313,18 @@ def joue(sous, texte):
     moment = d.get("hookEventName") or ""
     if moment == "PreInvocation" and d.get("invocationNum") != 0:
         return 0
+    try:
+        return _joue(sous, d, moment)
+    except Exception as e:      # noqa — le traducteur lui-même en panne
+        if moment == "PreToolUse" and sous in FERMEES:
+            sys.stdout.write(json.dumps({"decision": "deny", "reason": panne(
+                sous, "%s: %s" % (type(e).__name__, e))}, ensure_ascii=True) + "\n")
+            return 0
+        raise
+
+
+def _joue(sous, d, moment):
+    limite = delai(sous, moment)
     env = dict(os.environ)
     env["CLAUDE_PROJECT_DIR"] = projet(d)
     env["HARNAIS_HOTE"] = "antigravity"
@@ -284,13 +337,13 @@ def joue(sous, texte):
     cmd = [sys.executable, "-S", "-E", os.path.join(racine, "py", "main.py"), sous]
     try:
         r = subprocess.run(cmd, input=json.dumps(entree(d), ensure_ascii=False).encode("utf-8"),
-                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=DELAI,
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, timeout=limite,
                            cwd=projet(d) if os.path.isdir(projet(d)) else None)
         sorti = r.stdout.decode("utf-8", "replace")
         erreur = r.stderr.decode("utf-8", "replace")
         code = r.returncode
     except subprocess.TimeoutExpired:
-        sorti, erreur, code = "", "harnais : la garde « %s » n'a pas fini de juger en %d s." % (sous, DELAI), 1
+        sorti, erreur, code = "", "harnais : la garde « %s » n'a pas fini de juger en %d s." % (sous, limite), 1
     except OSError as e:
         sorti, erreur, code = "", "harnais : la garde « %s » n'a pas pu partir (%s)." % (sous, e), 1
     if moment == "SessionStart" and sous == "briefing":
@@ -298,7 +351,7 @@ def joue(sous, texte):
         if plus:
             _, _, ctx = _lit(sorti)
             sorti = (ctx + "\n\n" if ctx else "") + plus
-    rendu = sortie(moment, sorti, erreur, code)
+    rendu = sortie(moment, sorti, erreur, code, sous)
     if erreur.strip() and not (moment in ("PreToolUse", "Stop") and code == 2):
         sys.stderr.write(erreur if erreur.endswith("\n") else erreur + "\n")
     _, _, contexte = _lit(sorti)

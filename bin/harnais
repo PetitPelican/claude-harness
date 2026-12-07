@@ -35,6 +35,19 @@ code=1
 # Les gardes qui REFUSENT quand le paquet ne peut pas juger (main.py, _REFUSE).
 case "$sous" in mind-guard|consignes|production|coffre|garde-commande) code=2 ;; esac
 
+# Sous Antigravity (il pose PLUGIN_ROOT, jamais CLAUDE_PLUGIN_ROOT) un code de
+# sortie ne refuse rien : le geste part. Les gardes de l'irréversible écrivent
+# donc leur refus dans sa forme (décision du 07/12/2026, antigravity.py FERMEES).
+sans_python() {
+  if [ -n "$PLUGIN_ROOT" ] && [ -z "$CLAUDE_PLUGIN_ROOT" ]; then
+    case "$sous" in garde-commande|consignes|production|envoi)
+      printf '%s\n' '{"decision": "deny", "reason": "harnais : aucun Python 3.9 ou plus utilisable sur cette machine, la garde ne peut pas juger ce geste. Il est refuse par precaution : dis-le a l humain."}'
+      exit 0 ;;
+    esac
+  fi
+  exit $code
+}
+
 python_ok() {   # python_ok <chemin> : existe, et n'est pas le relais du Store
   case "$1" in *WindowsApps*|"") return 1 ;; esac
   [ -x "$1" ] || return 1
@@ -47,7 +60,7 @@ choisi=""
 if [ -n "$HARNAIS_PYTHON" ]; then
   if python_ok "$HARNAIS_PYTHON"; then choisi="$HARNAIS_PYTHON"; else
     echo "harnais : HARNAIS_PYTHON=$HARNAIS_PYTHON n'est pas un programme utilisable — aucun Python 3.9 ou plus : les gardes du paquet ne partent pas." >&2
-    exit $code
+    sans_python
   fi
 fi
 [ -z "$choisi" ] && for c in python3 python; do
@@ -73,4 +86,4 @@ if command -v py >/dev/null 2>&1; then
 fi
 
 echo "harnais : aucun Python 3.9 ou plus n'est installe sur cette machine — les gardes du paquet ne partent pas, rien ne les remplace. Installer Python (macOS : brew install python · Windows : winget install Python.Python.3.13, ou python.org, en cochant « Add to PATH »), puis relancer l'agent. Le faux python du Microsoft Store ne compte pas." >&2
-exit $code
+sans_python
