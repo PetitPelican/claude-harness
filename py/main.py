@@ -52,6 +52,7 @@ TABLE = {
     "ouverture":     ("ouverture", "main", "stdin"),
     "questions":     ("questions", "main", "stdin"),
     "envoi":         ("envoi", "main", "stdin"),
+    "droits":        ("droits", "main", "stdin"),
     "carnet":        ("carnet", "main", "args"),
     "carnet-essai":  ("carnet", "essai", "args"),
     "equipe-amorce": ("carnet", "amorce_cli", "code"),
@@ -132,6 +133,7 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
   production PreToolUse/Bash — rien ne part en Production sans laissez-passer (0.19)
   coffre       PreToolUse/Bash, Read, Grep — aucun outil n'affiche une valeur de secret (0.19.1)
   coffre-temoin PostToolUse — une clé passée en clair se signale : à refaire (0.19.1)
+  droits       PreToolUse, sous Antigravity seulement — les refus des réglages du projet (0.20.2)
   taches       Stop — les tâches Notion citées par les commits du tour sont à jour (0.19.2)
   sous-agent   PreToolUse/Agent, Task, Workflow — pas de sous-agent qui lit des images ou un
                lot de plus de 30 éléments sans l'accord de l'humain (0.19.3)
