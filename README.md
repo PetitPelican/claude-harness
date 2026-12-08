@@ -49,7 +49,13 @@ Windows », redevient une précondition.
 Le lanceur évite deux pièges : le faux `python.exe` du Microsoft Store, qui ouvre
 le Store au lieu d'exécuter, et le relais `/usr/bin/python3` des outils Xcode
 (62 ms à démarrer contre 14 ms pour un vrai Python, mesuré le 12/10/2026), qu'il
-ne prend qu'en dernier recours. Quand il n'y a aucun Python, il **l'écrit** sur la
+ne prend qu'en dernier recours. Un troisième depuis la 0.20.3, mesuré le
+08/12/2026 sur un vrai poste Windows : quand Python y vient de son gestionnaire
+d'installation, `python`, `python3` et `py` sont tous des relais — 340 à 400 ms
+par démarrage, contre 65 à 85 ms pour l'interpréteur lancé par son chemin. Le
+lanceur va donc le chercher là où ce gestionnaire le pose (la version la plus
+haute), sans sous-processus, et ne revient à `py -3` que faute de mieux : un
+crochet y passe d'environ 550 ms à environ 330 ms. Quand il n'y a aucun Python, il **l'écrit** sur la
 sortie d'erreur, avec le code que le hook aurait de toute façon : 2 pour le garde
 de commit (qui refuse), 1 pour les autres.
 
@@ -326,8 +332,9 @@ Code, un refus d'écriture ne juge pas ce qu'une commande écrit. Deux écarts
 assumés, du côté du refus : un motif sans barre vaut à toute profondeur, et une
 commande est découpée sans lire ses guillemets. En panne, cette garde laisse
 passer (elle part avant chaque outil). Son prix, mesuré sur un poste Windows :
-environ une demi-seconde par outil, presque tout dans le démarrage de Python —
-la juger dans le processus du traducteur n'y gagne rien (essayé, retiré).
+environ un tiers de seconde par outil depuis la 0.20.3 (une demi-seconde avant,
+presque toute dans le relais qui lançait Python) — la juger dans le processus
+du traducteur n'y gagne rien (essayé, retiré).
 
 Ce qu'Antigravity fait d'un crochet qui se tient mal, mesuré le 07/12/2026 en
 session réelle (`agy` 1.5.18, crochet de projet, avant une écriture) :

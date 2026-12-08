@@ -15,7 +15,9 @@
 # commande — un garde absent ne laisse pas passer), 1 pour les autres.
 #
 # CE QU'IL CHERCHE, DANS CET ORDRE :
-#   1. `python3`, puis `python`, puis `py -3` (le lanceur de Windows) ;
+#   1. `python3`, puis `python` ; sous Windows, l'interpréteur que le
+#      gestionnaire d'installation pose hors du chemin ; puis `py -3` (le
+#      relais de Windows, cinq fois plus lent à démarrer) faute de mieux ;
 #   2. jamais le faux `python.exe` du Microsoft Store (WindowsApps) : il ouvre
 #      le Store au lieu d'exécuter, et rend un code que rien ne comprend ;
 #   3. `/usr/bin/python3` seulement en dernier recours sur macOS : c'est le
@@ -73,6 +75,21 @@ if [ -z "$choisi" ] && [ -z "$HARNAIS_PYTHON" ]; then
   for p in /opt/homebrew/bin/python3 /usr/local/bin/python3 \
            /Library/Frameworks/Python.framework/Versions/Current/bin/python3; do
     if python_ok "$p"; then choisi="$p"; break; fi
+  done
+fi
+# Windows, Python posé par son gestionnaire d'installation : `python`, `python3`
+# et `py` sont alors TOUS des relais (WindowsApps) — 340 à 400 ms par démarrage,
+# contre 65 à 85 ms pour l'interpréteur lancé par son chemin (mesuré le
+# 08/12/2026). On va le chercher là où ce gestionnaire le pose, la version la
+# plus haute par son NUMÉRO (3.9 passe avant 3.12 dans l'alphabet), sans un seul
+# sous-processus : un motif et des découpes de texte.
+if [ -z "$choisi" ] && [ -z "$HARNAIS_PYTHON" ] && [ -n "$LOCALAPPDATA" ]; then
+  haut=-1
+  for p in "$LOCALAPPDATA"/Python/pythoncore-3.*/python.exe; do
+    python_ok "$p" || continue
+    v=${p%/python.exe}; v=${v##*pythoncore-3.}; v=${v%%-*}
+    case "$v" in ""|*[!0-9]*) continue ;; esac
+    if [ "$v" -gt "$haut" ]; then haut=$v; choisi="$p"; fi
   done
 fi
 [ -z "$choisi" ] && [ -n "$relais" ] && choisi="$relais"
