@@ -716,8 +716,10 @@ contre le livré. L'ordre ne tient que si on le tient (dit, pas mesuré).
 ## 11. Pas de repli — et ça s'annonce
 
 Chaque déclencheur passe par une ligne qui vérifie que le lanceur `bin/harnais`
-existe, puis par le lanceur, qui cherche un Python : `python3`, `python`, puis
-`py -3` (le lanceur de Windows). Il écarte le faux `python.exe` du Microsoft
+existe, puis par le lanceur, qui cherche un Python : `python3`, `python`, sous
+Windows l'interpréteur que le gestionnaire d'installation pose hors du chemin
+(0.20.3 : ses trois commandes sont des relais, cinq fois plus lents à démarrer,
+mesuré le 08/12/2026), puis `py -3` faute de mieux. Il écarte le faux `python.exe` du Microsoft
 Store (il ouvre le Store au lieu d'exécuter) et ne prend `/usr/bin/python3` qu'en
 dernier recours : c'est le relais des outils Xcode, 62 ms à démarrer contre 14 ms
 pour un vrai Python (mesuré le 12/10/2026). La version (3.9 au moins) est
