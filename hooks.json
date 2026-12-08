@@ -59,6 +59,16 @@
             "timeout": 20
           }
         ]
+      },
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais droits",
+            "timeout": 30
+          }
+        ]
       }
     ],
     "PostToolUse": [

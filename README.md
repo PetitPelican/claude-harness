@@ -302,6 +302,33 @@ questions aux boutons, celles des pages publiées et des sessions. La règle
 « sous-agents au modèle du forfait » se tait (elle nomme des modèles Claude).
 Rien à dire s'écrit par rien : un `{}` avant un outil y est lu comme un refus.
 
+**Les droits refusés d'un projet (0.20.2).** Sous Claude Code, c'est l'hôte qui
+applique `permissions.deny` ; Antigravity ne lit pas ces réglages. Mesuré le
+08/12/2026 en session réelle : un agent Gemini lancé dans le dossier d'un agent
+d'équipe a écrit là où ses réglages disaient `Edit(…/code/**)` refusé. Une
+garde propre à cet hôte (`droits`, avant tout outil) relit donc les réglages
+qu'un agent Claude aurait reçus — machine, projet, fichier local — et juge le
+geste :
+
+| Règle écrite | Ce qu'elle refuse ici |
+|---|---|
+| `Bash(…)`, `PowerShell(…)` | la commande et chacun de ses morceaux — Antigravity n'a qu'un outil de commande, les deux familles s'y appliquent |
+| `Edit(…)` | tout outil qui écrit un fichier |
+| `Read(…)` | les lectures et la recherche dans ce chemin |
+| un nom d'outil seul | l'outil entier, sous son nom Claude ou celui de l'hôte |
+
+`permissions.ask` suit le même chemin et sort en demande forcée. Ce que la
+garde ne tient pas est dit à l'agent au début de session, règle par règle : les
+refus qui nomment un outil sans équivalent mesuré ici (outils MCP, web, arbres
+de travail, un sous-agent précis). `allow` et le mode par défaut ne sont pas
+repris : ce sont les modes d'Antigravity qui en décident. Comme chez Claude
+Code, un refus d'écriture ne juge pas ce qu'une commande écrit. Deux écarts
+assumés, du côté du refus : un motif sans barre vaut à toute profondeur, et une
+commande est découpée sans lire ses guillemets. En panne, cette garde laisse
+passer (elle part avant chaque outil). Son prix, mesuré sur un poste Windows :
+environ une demi-seconde par outil, presque tout dans le démarrage de Python —
+la juger dans le processus du traducteur n'y gagne rien (essayé, retiré).
+
 Ce qu'Antigravity fait d'un crochet qui se tient mal, mesuré le 07/12/2026 en
 session réelle (`agy` 1.5.18, crochet de projet, avant une écriture) :
 

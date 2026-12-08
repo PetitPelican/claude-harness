@@ -23,7 +23,7 @@ second processus, et non un appel dans le même : plusieurs gardes sortent par
 commande qui passe.
 
 CE QUI SE TRADUIT (sortie Claude → sortie Antigravity) :
-  avant un outil   refus / demande / accord → `{"decision": deny|ask|allow, "reason"}`
+  avant un outil   refus / demande / accord → `{"decision": deny|force_ask|allow, "reason"}`
                    code 2 → refus, le motif est ce que la garde a écrit en erreur
                    RIEN À DIRE → RIEN D'ÉCRIT. Jamais `{}` : mesuré, `{}` est
                    lu comme un refus sans motif.
@@ -53,12 +53,13 @@ OUTILS = {
     "invoke_subagent": "Agent",
 }
 MOMENTS = {"PreInvocation": "UserPromptSubmit"}
-# Les noms d'arguments se lisent largement : seuls `Path`, `CommandLine` et
-# `Content` ont été vus (07/12/2026) ; les autres sont ceux de la documentation.
+# Les noms d'arguments se lisent largement. Vus en session réelle (07 et
+# 08/12/2026) : `CommandLine`, `write_file {Path, Content}`, `read_file {Path}`,
+# `edit_file {Path, Target, Replacement}` ; les autres sont ceux de la documentation.
 _CHEMIN = ("Path", "AbsolutePath", "TargetFile", "FilePath", "File")
 _CONTENU = ("Content", "CodeContent", "NewContent")
-_ANCIEN = ("OldString", "TargetContent", "Old")
-_NOUVEAU = ("NewString", "ReplacementContent", "New")
+_ANCIEN = ("OldString", "TargetContent", "Target", "Old")
+_NOUVEAU = ("NewString", "ReplacementContent", "Replacement", "New")
 _MOTIF = ("Query", "Pattern")
 _OU = ("SearchPath", "SearchDirectory", "Path")
 _CONSIGNE = ("Prompt", "Task", "Instructions", "Message")
@@ -161,6 +162,7 @@ def entree(d):
         elif outil == "Agent":
             ti["prompt"] = _premier(args, _CONSIGNE) or ""
         out["tool_name"] = outil
+        out["outil_hote"] = nom
         out["tool_input"] = ti
         out["tool_use_id"] = tc.get("id") or ""
         if moment == "PostToolUse":
@@ -295,10 +297,13 @@ def consignes(dossier, maison=None):
         t = t[:CONSIGNES_MAX - total]
         total += len(t)
         blocs.append("── %s ──\n%s" % (f, t))
+    import droits
+    refus = droits.annonce(dossier, maison)
     if not blocs:
-        return ""
+        return refus
     return ("CONSIGNES DE L'ATELIER — ces fichiers CLAUDE.md valent pour toi comme pour un agent "
-            "Claude ; suis-les comme tes propres règles.\n\n" + "\n\n".join(blocs))
+            "Claude ; suis-les comme tes propres règles.\n\n" + "\n\n".join(blocs)
+            + ("\n\n" + refus if refus else ""))
 
 
 def joue(sous, texte):
@@ -384,6 +389,10 @@ VERS_LUI = {
 MOMENTS_VERS_LUI = {"SessionStart": "SessionStart", "UserPromptSubmit": "PreInvocation",
                     "PreToolUse": "PreToolUse", "PostToolUse": "PostToolUse", "Stop": "Stop"}
 NOM = "harnais"
+# Ce que seul cet hôte demande. Les droits refusés d'un projet : Claude Code les
+# applique lui-même, Antigravity ne les lit pas — la garde part avant tout outil.
+PROPRES = {"PreToolUse": [{"matcher": "*", "hooks": [
+    {"type": "command", "command": "sh ./bin/harnais droits", "timeout": 30}]}]}
 
 
 def _sous(commande):
@@ -421,6 +430,8 @@ def crochets(claude):
                 out.setdefault(lui, []).append({"matcher": "|".join(outils), "hooks": mains})
             else:
                 out.setdefault(lui, []).extend(mains)
+    for lui, groupes in PROPRES.items():
+        out.setdefault(lui, []).extend(json.loads(json.dumps(groupes)))
     return {NOM: out}
 
 
