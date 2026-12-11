@@ -397,5 +397,96 @@ class DatesDeMaj(unittest.TestCase):
         self.assertEqual(vue.fraicheur("20261001", self.AUJOURDHUI), ("tiede", 11))
 
 
+class LaSortiePourUnProgramme(unittest.TestCase):
+    """`--json` : la même lecture, pour un programme qui la montre (un tableau de
+    bord). Elle ne juge rien de plus que le terminal : elle donne ses éléments,
+    agent par agent."""
+
+    def atelier(self):
+        r = dossier("atelier", False)
+        self.addCleanup(retire, r)
+        # Une équipe à deux agents, et un projet seul.
+        d = os.path.join(r, "Equipe")
+        os.makedirs(d)
+        subprocess.check_call(["git", "init", "-q"], cwd=d)
+        for f in socle.faits_tous():
+            ecris(d, "brain/fact/%s" % f, "x\n")
+        ecris(d, "brain/fact/base.md", "---\ncap: Livrer la carte\n---\n# Base\n")
+        v = courante()
+        ags = []
+        for a in ["Alpha", "Beta"]:
+            ecris(d, "brain/mind/%s/state.md" % a, "---\nmaj: 2026-10-10\nsante: vert\njalon: J1\n---\n")
+            ecris(d, "brain/mind/%s/todo.md" % a, "# Todo\n")
+            ag = os.path.join(d, "agents", a)
+            ecris(ag, "CLAUDE.md", "x\n")
+            ecris(ag, ".claude/settings.json", DECLARE)
+            trace(ag, v)
+            ags.append(ag)
+        ecris(d, "brain/mind/Beta/todo.md",
+              "# Todo\n- [ ] trancher le format !haut @relecteur\n- [>] écrire la carte\n- [x] fait\n")
+        s = os.path.join(r, "Seul")
+        os.makedirs(s)
+        return r, d, ags, v
+
+    def releve(self, r, ins):
+        import contextlib
+        import io
+        import json
+        from unittest import mock
+        out = io.StringIO()
+        with mock.patch.object(vue, "inscriptions", lambda: ins), contextlib.redirect_stdout(out):
+            code = vue.main(["--racine", r, "--json"])
+        self.assertEqual(code, 0)
+        return json.loads(out.getvalue())
+
+    def test_chaque_projet_et_chaque_agent_avec_ce_qui_l_attend(self):
+        r, d, ags, v = self.atelier()
+        x = self.releve(r, inscrit(ags, v))
+        self.assertEqual(x["format"], 1)
+        self.assertEqual(x["paquet"], vue.version_annoncee())
+        self.assertEqual([p["nom"] for p in x["projets"]], ["Equipe", "Seul"])
+        e, s = x["projets"]
+        self.assertEqual(e["chemin"], canon_(d))
+        self.assertEqual((e["verdict"], e["ton"]), ("ok", "ok"))
+        self.assertEqual(e["etiquette"], "servi")
+        self.assertEqual(e["cap"], "Livrer la carte")
+        self.assertEqual(e["forme"], "brain")
+        self.assertEqual(e["faits"]["fichiers"], sorted(socle.faits_tous()))
+        self.assertEqual([a["nom"] for a in e["agents"]], ["Alpha", "Beta"])
+        b = e["agents"][1]
+        self.assertEqual(b["dossier"], canon_(ags[1]))
+        self.assertEqual(b["memoire"], canon_(os.path.join(d, "brain", "mind", "Beta")))
+        self.assertEqual((b["declare"], b["inscrit"], b["inscrite"], b["trace"]["version"]), ("paquet", True, v, v))
+        self.assertEqual(b["etat"]["sante"], "vert")
+        self.assertEqual([(t["etat"], t["titre"], t["prio"], t["qui"]) for t in b["taches"]],
+                         [("afaire", "trancher le format", "haut", "relecteur"),
+                          ("encours", "écrire la carte", "", "")])
+        self.assertEqual(b["faites"], 1, "les tâches faites : leur nombre seulement")
+        self.assertEqual(e["attente"], [{"agent": "Beta", "titre": "trancher le format", "prio": "haut", "qui": "relecteur"}])
+        self.assertEqual((e["taches"]["encours"], e["taches"]["afaire"]), (1, 1))
+        # Le projet sans rien : son verdict, et un seul « agent », le projet lui-même.
+        self.assertEqual((s["verdict"], s["ton"]), ("sans-git", "warn"))
+        self.assertEqual([a["nom"] for a in s["agents"]], [None])
+        self.assertIsNone(s["agents"][0]["memoire"])
+
+    def test_un_agent_non_inscrit_se_lit_et_rien_n_est_ecrit(self):
+        r, d, ags, v = self.atelier()
+        avant = sorted(os.path.join(a, f) for a, _, fs in os.walk(r) for f in fs)
+        x = self.releve(r, inscrit(ags[:1], v))
+        e = x["projets"][0]
+        self.assertEqual((e["verdict"], e["ton"]), ("non-inscrit", "bad"))
+        self.assertTrue(e["conseil"].startswith("Beta : "))
+        self.assertEqual([a["inscrit"] for a in e["agents"]], [True, False])
+        self.assertEqual(sorted(os.path.join(a, f) for a, _, fs in os.walk(r) for f in fs), avant, "strictement en lecture")
+
+    def test_json_et_html_ne_vont_pas_ensemble(self):
+        r, d, ags, v = self.atelier()
+        self.assertEqual(vue.main(["--racine", r, "--json", "--html", os.path.join(r, "p.html")]), 2)
+
+
+def canon_(p):
+    return vue.canon(p)
+
+
 if __name__ == "__main__":
     unittest.main()

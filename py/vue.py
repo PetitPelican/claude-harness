@@ -276,7 +276,8 @@ class Lancement(object):
 
 class Harnais(object):
     __slots__ = ("git", "depot", "forme", "fact_dir", "fact", "minds", "mind", "manque",
-                 "surplus", "anciens", "lancements", "oriente", "logs", "expert", "dispersion")
+                 "surplus", "anciens", "lancements", "oriente", "logs", "expert", "dispersion",
+                 "dossiers")
 
 
 class Illisibles(object):
@@ -552,6 +553,7 @@ def harnais(p, ins):
     h.fact = fact
     h.minds, h.mind, h.manque, h.surplus, h.anciens = minds, mind, manque, surplus, anciens
     h.lancements = [lancement(p, l, n, cps, ins) for (n, l) in dossiers]
+    h.dossiers = dossiers
     h.oriente = oriente
     h.expert = expert
     logs = os.path.join(p, ".logs")
@@ -883,6 +885,57 @@ def terminal(projets, racine):
     sys.stdout.write("\n".join(out) + "\n")
 
 
+FORMAT_JSON = 1
+
+
+def donnees(projets, racine):
+    """LA MÊME LECTURE, POUR UN PROGRAMME (`--json`). Un tableau de bord la
+    montre : il ne juge rien lui-même, il affiche le verdict d'ici. En plus du
+    terminal, elle rend chaque agent à part — son dossier de lancement, sa
+    mémoire, son état et ses tâches — puisque l'écran les montre un par un.
+    `format` monte quand un champ change de sens ; un champ s'ajoute sans."""
+    def tache(x):
+        return {"etat": x.etat, "titre": x.titre, "prio": x.prio, "qui": x.qui}
+    out = []
+    for p in projets:
+        h, e_ = p.harnais, p.champs
+        agents, attente = [], []
+        for (n, l), la in zip(h.dossiers, h.lancements):
+            m = memoire.resous(l).mind
+            m = canon(m) if m is not None and est_dir(m) else None
+            ts = taches(lis(os.path.join(m, "todo.md"))) if m else []
+            for x in ts:
+                if x.qui and x.qui != DEHORS and x.etat != "fait":
+                    attente.append({"agent": n, "titre": x.titre, "prio": x.prio, "qui": x.qui})
+            agents.append({
+                "nom": n, "dossier": canon(l), "memoire": m,
+                "etat": entete(lis(os.path.join(m, "state.md"))) if m else {},
+                # Les tâches faites sont l'historique : leur nombre suffit (sur un vrai
+                # atelier, elles pesaient l'essentiel d'un relevé de 1,3 Mo).
+                "taches": [tache(x) for x in ts if x.etat != "fait"],
+                "faites": len([x for x in ts if x.etat == "fait"]),
+                "declare": la.declare, "inscrit": la.inscrit, "inscrite": la.inscrite,
+                "trace": None if la.trace is None else {"version": la.trace[0], "instant": la.trace[1]},
+                "deny": la.deny,
+            })
+        attente.sort(key=lambda x: rang(x["prio"]))
+        ton = {"b-ok": "ok", "b-warn": "warn", "b-bad": "bad"}[badge(p.verdict)[0]]
+        out.append({
+            "nom": p.nom, "chemin": canon(os.path.join(racine, p.nom)),
+            "verdict": p.verdict, "ton": ton, "etiquette": badge(p.verdict)[1], "conseil": p.conseil,
+            "cap": e_.get("cap"), "maj": e_.get("maj"), "sante": e_.get("sante"), "jalon": e_.get("jalon"),
+            "fraicheur": p.fraicheur, "jours": p.jours,
+            "forme": h.forme, "git": h.git, "oriente": h.oriente,
+            "manque": list(h.manque), "surplus": list(h.surplus),
+            "faits": {"dossier": canon(h.fact_dir) if h.fact_dir else None, "fichiers": sorted(h.fact)},
+            "agents": agents,
+            "taches": {"encours": p.encours, "afaire": p.afaire},
+            "attente": attente,
+        })
+    return {"format": FORMAT_JSON, "paquet": version_annoncee(), "racine": canon(racine),
+            "aujourdhui": datetime.date.today().isoformat(), "projets": out}
+
+
 def e(s):
     """`html.escape(s, quote=True)` — les cinq, dans cet ordre."""
     return (s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
@@ -1086,10 +1139,15 @@ def arret(msg):
 def main(args):
     if "-h" in args or "--help" in args:
         sys.stdout.write(
-            "harnais equipe-vue [--racine R] [--projet NOM] [--html PAGE [--watch N]]\n\n"
-            "Lit la mémoire de tous les projets d'un atelier : le diagnostic au terminal, ou\n"
-            "une page autonome. Strictement en lecture — n'écrit que la page demandée.\n")
+            "harnais equipe-vue [--racine R] [--projet NOM] [--html PAGE [--watch N] | --json]\n\n"
+            "Lit la mémoire de tous les projets d'un atelier : le diagnostic au terminal, une\n"
+            "page autonome, ou la même lecture en JSON pour un programme (--json).\n"
+            "Strictement en lecture — n'écrit que la page demandée.\n")
         return 0
+    en_json = "--json" in args
+    if en_json and ("--html" in args or "--watch" in args):
+        sys.stderr.write("harnais equipe-vue : --json se lit sur la sortie, il ne va ni avec --html ni avec --watch\n")
+        return 2
     racine = valeur(args, "--racine")
     racine = resous(developpe("~/Agentic" if racine is None else racine))
     un_seul = valeur(args, "--projet") or ""
@@ -1116,6 +1174,10 @@ def main(args):
             raise _Echec("Aucun projet trouvé dans %s%s" % (
                 racine, "" if not un_seul else " pour « %s »" % un_seul))
         return p
+    if en_json:
+        # Aucun projet n'est pas une panne pour un programme : une liste vide.
+        sys.stdout.write(json.dumps(donnees(scanne(racine, un_seul), racine), ensure_ascii=True) + "\n")
+        return 0
     if not html:
         try:
             p = releve()

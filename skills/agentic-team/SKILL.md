@@ -34,6 +34,9 @@ harnais equipe-vue --racine ~/Agentic --projet <NomDuProjet>
 
 # 3. La page autonome
 harnais equipe-vue --racine ~/Agentic --html ~/agentic-team.html
+
+# 4. La même lecture pour un programme (un tableau de bord), en JSON
+harnais equipe-vue --racine ~/Agentic --json
 ```
 
 Le programme est celui du paquet, le même sur Mac et sur Windows — le
