@@ -376,7 +376,9 @@ le chemin, comme pour Claude Code.
 
 Pour chaque projet et chaque agent : la forme de la mémoire, le paquet
 **déclaré**, **inscrit**, et **servi** — la trace d'entrée qu'il laisse à chaque
-démarrage, avec la version qui l'a écrite. `--html` pour une page autonome.
+démarrage, avec la version qui l'a écrite. `--html` pour une page autonome ;
+`--json` (depuis la 0.20.4) pour un programme qui la montre, un tableau de bord
+par exemple : la même lecture, agent par agent, avec ses tâches ouvertes.
 
 ## Mettre à jour
 
