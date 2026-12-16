@@ -185,6 +185,18 @@
           }
         ]
       }
+    ],
+    "Notification": [
+      {
+        "matcher": "permission_prompt|elicitation_dialog",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" blocage; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — une fenetre qui attend n'est signalee a personne. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 1",
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

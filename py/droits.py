@@ -20,7 +20,7 @@ l'hôte l'aurait jugé :
   `Edit(…)`                    tout outil qui écrit un fichier ; `Read(…)` les
                                lectures et la recherche. Le chemin se lit comme
                                chez Claude Code : `//abs` depuis la racine du
-                               disque, `~/` la maison, `/x` la racine du projet,
+                               disque, `~/` la maison, un seul `/` la racine du projet,
                                `./x` ou `a/b` là où l'agent est ; `**` traverse
                                les dossiers, `*` reste dans un seul.
   un nom d'outil seul          l'outil entier, sous son nom Claude ou sous le

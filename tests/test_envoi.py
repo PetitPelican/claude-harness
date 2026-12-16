@@ -66,6 +66,30 @@ class Push(unittest.TestCase):
         self.attend("git push", branche="")
         self.attend("git push origin $BRANCHE")
 
+    def test_boucle_sur_des_noms_en_clair(self):
+        """14/12/2026 : deux agents 2 h 30 devant la fenêtre du doute pour une boucle
+        vers des branches de travail. Une liste en clair se lit, nom par nom."""
+        for cmd in ('for b in feat/a feat/b; do git push origin "$b"; done',
+                    "for b in x y; do git -C code push -u origin ${b}; done",
+                    "for b in x y; do git push origin HEAD:refs/heads/$b; done"):
+            self.passe(cmd)
+        for cmd in ('for b in feat main; do git push origin "$b"; done',
+                    "for b in x; do git push origin HEAD:$b; git push origin main; done",
+                    "for b in feat/a master; do git push origin ${b}; done"):
+            self.attend(cmd)
+
+    def test_boucle_illisible_reste_au_clic(self):
+        """Témoins : ce qui ne se lit pas garde le clic."""
+        for cmd in ('for b in $(git branch --format=%(refname:short)); do git push origin "$b"; done',
+                    'for b in *; do git push origin "$b"; done',
+                    'for b in x y; do b=main; git push origin "$b"; done',
+                    'for b in x; do git push origin "$c"; done',
+                    'for b in x; do git push origin "$bb"; done',
+                    'git push origin "$b"'):
+            self.attend(cmd)
+        # le trou d'avant le 14/12 : `));` collé, le push lu comme un `git branch`
+        self.attend("for b in $(git branch --format=%(refname:short)); do git push origin main; done")
+
     def test_a_blanc_passe(self):
         for cmd in ("git push --dry-run origin main", "git push -n"):
             self.assertIsNone(envoi.a_envoyer(cmd, "/p", sur("main"), SANS_AMONT), cmd)

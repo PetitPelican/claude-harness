@@ -1,31 +1,31 @@
-controles: verdict du 2026-12-04 13:48
-source: py=3dd5063c36a0ffa3107fb6815cf28874f8af3490 hooks=b01c707861b4efeed95fba66cb7b6ad89ee40465 skills=cd5ec4310704399acc5034419f953c604b5fdc4a
-ecarts: 0 sur 28
+controles: verdict du 2026-12-16 16:17
+source: py=3235089f7b4fb69db0aef3722eb4a659dbf90d26 hooks=c7453aeb70b0aed8265ff44437f5bd64c5dcc6af skills=5ec7d4d0fcc7923a6d2fc4a128496f6a3f84593a
+ecarts: 16 sur 28
 binaire livre: OK
 temoins du lanceur: OK
-- OK    compteur d'usage · témoin usage · 3 cas figés au commit e406beb2 (origine python) · contre-exemple douze-charges ≠ voie-du-shell · registre plafonné à 40 · 8/8 propriété
+- ÉCART compteur d'usage · ⚠ ce contrôle n'a affiché AUCUNE preuve — on ne sait pas ce qu'il a examiné
 - OK    journal · témoin journal · 5 cas figés au commit e406beb2 (origine python) · contre-exemple commit-simple ≠ hors-commit · ÉCARTS : AUCUN — le Rust rend le témoi
-- OK    résolveur mémoire · témoin memoire · 10 cas figés au commit e406beb2 (origine python) · contre-exemple en-place ≠ chemin inexistant · 10 formes, 1 résolutions non nulles 
+- ÉCART résolveur mémoire · témoin memoire · 10 cas figés au commit e406beb2 (origine python) · contre-exemple en-place ≠ chemin inexistant · 10 formes, 1 résolutions non nulles
 - OK    garde de commit · témoin mind-guard · 19 cas figés au commit e406beb2 (origine python) · contre-exemple en-tête absent ≠ pas un commit · 11 refus, 7 passages · ÉCARTS :
 - OK    carnet d'équipe · témoin carnet · 5 cas figés au commit e406beb2 (origine python) · contre-exemple lecture-Alpha-QA ≠ lecture-CTO · 5 entrées, 4 agents · ÉCARTS : AUCUN
-- OK    briefing · témoins : 12 briefings servis, 0 silences — UserPromptSubmit muet en régime établi : True · le repli s'annonce : sans objet (le repli Python n'est plu
-- OK    briefing · mémoire · témoin briefing-mem · 2 cas figés au commit e406beb2 (origine python) · contre-exemple briefing-servi ≠ usage-reecrit · mémoire: 3 note(s) sur 5 n'ont
+- ÉCART briefing · témoins : 12 briefings servis, 0 silences — UserPromptSubmit muet en régime établi : True · le repli s'annonce : sans objet (le repli Python n'est plu
+- ÉCART briefing · mémoire · témoin briefing-mem · 2 cas figés au commit e406beb2 (origine python) · contre-exemple briefing-servi ≠ usage-reecrit · mémoire: 3 note(s) sur 5 n'ont
 - OK    fin de tour · gardes traversées : 10/10 — B1-code-sans-todo, B10-rechutes, B11-acharnement, B13-poser, B5-carnet, B6-faits, B7-constat-sans-rejeu, B8-forme, B8-moti
 - OK    fin de tour · mémoire · témoin attente-mem · 2 cas figés au commit e3cc1945 (origine rust) · contre-exemple garde qui mord ≠ constat qui tient · 2/2 cas ont fait bouger la co
 - OK    relecteur (Rust seul) · LA BOUCLE TIENT — dépôt, verdict, blocage, et aucun agent coincé
 - OK    conversion en équipe · témoins : blanc muet, 4 agents montés, carnet amorcé, briefing servi depuis un dossier d'agent : True · ÉCARTS : AUCUN — conversion, périmètres, carne
-- OK    canal de déploiement · ✓ canal du paquet conforme, et chaque garde propre au projet confronté à l'arbre principal de son dépôt
-- OK    formes réelles · ✓ aucun projet à cheval — 1 encore sur l'ancien arbre, ce n'est pas un défaut
-- OK    ménage (témoin figé) · 0 écart(s)
+- ÉCART canal de déploiement · ⚠ ce contrôle n'a affiché AUCUNE preuve — on ne sait pas ce qu'il a examiné
+- ÉCART formes réelles · ⚠ ce contrôle n'a affiché AUCUNE preuve — on ne sait pas ce qu'il a examiné
+- ÉCART ménage (témoin figé) · 4 écart(s)
 - OK    équipe (témoin figé) · 0 écart(s)
-- OK    vue d'équipe (témoin figé) · 0 écart(s)
-- OK    curateur (témoin figé) · témoin : 0 écart(s) sur 5 régimes
-- OK    demandes !cible, pairs · témoin : 0 écart(s) sur 12 garanties
-- OK    plus rien vers les Rappels · ÉCARTS : AUCUN sur 9 garanties
-- OK    mémoire partagée à deux · ÉCARTS : AUCUN sur 19 garanties
-- OK    un dossier par agent · témoin : banc équipe brain/ → un dossier par agent, 19 garanties · ÉCARTS : AUCUN sur 19 garanties
-- OK    faits des experts · ÉCARTS : AUCUN sur 13 garanties
+- ÉCART vue d'équipe (témoin figé) · 15 écart(s)
+- ÉCART curateur (témoin figé) · témoin : 4 écart(s) sur 5 régimes
+- ÉCART demandes !cible, pairs · témoin : 2 écart(s) sur 12 garanties
+- ÉCART plus rien vers les Rappels · témoin introuvable : la 0.12.6 n'a pas pu être ressortie
+- ÉCART mémoire partagée à deux · 2 écart(s)
+- ÉCART un dossier par agent · ⚠ ce contrôle n'a affiché AUCUNE preuve — on ne sait pas ce qu'il a examiné
+- ÉCART faits des experts · 6 écart(s)
 - OK    renvois de fin de tour · renvois : 0 écart(s)
-- OK    canal Notion · notion : 0 écart(s)
-- OK    doc et code · témoin : 128 citation(s), 26 compétence(s), 34 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
-- OK    garde du coffre · 14 paire(s) jouée(s) sur un faux coffre + le témoin, 0 en échec
+- ÉCART canal Notion · témoin introuvable : la 0.12.6 n'a pas pu être ressortie
+- OK    doc et code · témoin : 133 citation(s), 26 compétence(s), 35 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
+- ÉCART garde du coffre · AVEUGLE : Doppler n'est pas installé — aucune commande n'a été jouée.

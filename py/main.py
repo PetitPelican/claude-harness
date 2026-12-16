@@ -52,6 +52,7 @@ TABLE = {
     "ouverture":     ("ouverture", "main", "stdin"),
     "questions":     ("questions", "main", "stdin"),
     "envoi":         ("envoi", "main", "stdin"),
+    "blocage":       ("blocage", "main", "stdin"),
     "droits":        ("droits", "main", "stdin"),
     "carnet":        ("carnet", "main", "args"),
     "carnet-essai":  ("carnet", "essai", "args"),
@@ -74,6 +75,7 @@ TABLE = {
     "versions":      ("versions", "main", "code"),
     "aligne":        ("aligne", "main", "code"),
     "outils":        ("outils", "main", "code"),
+    "repetitions":   ("repetitions", "main", "code"),
     "antigravity-manifeste": ("antigravity", "ecrit", "code"),
 }
 
@@ -106,6 +108,8 @@ POSER LE HARNAIS SUR UN PROJET — le seul geste à connaître pour démarrer :
   outils       les outils de l'agent d'après sa fiche de profil : la fiche nomme des types,
                le projet nomme l'outil précis (`.claude/outils.json`), le paquet refuse le
                reste · à blanc par défaut · `--go` · `--types` (0.19.27)
+  repetitions  ce que l'agent refait d'une session à l'autre et qui pourrait devenir un
+               outil rangé — la forme seulement, jamais le contenu · `--tous` (0.20.6)
   antigravity-manifeste  le manifeste natif d'Antigravity, tiré de celui de Claude Code
                à blanc par défaut · `--go` (0.20.0)
   version      la version du paquet, et l'état du code qui l'a produite
@@ -143,6 +147,8 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
                fermée ne part pas : l'agent décide seul (0.19.17)
   envoi        PreToolUse/Bash, PowerShell — un push, ou un merge vers la branche
                principale, attend le clic de l'humain ; le commit reste libre (0.19.18)
+  blocage      Notification — une fenêtre de confirmation qui attend : une ligne à l'agent
+               nommé par HARNAIS_GUICHET, s'il veille (0.20.5)
   versions   la version du harnais chargée par chaque agent à son démarrage
   relecture    lance le juge sur les demandes en attente
   diagnostic   ce que je trouve, ce que je ne trouve pas, et par quel shell

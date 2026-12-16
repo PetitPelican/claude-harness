@@ -20,7 +20,8 @@ CE QUI ATTEND LE CLIC DE L'HUMAIN (décision `ask`, jamais un refus) :
     `refs/for/main`, la suppression `:main` / `--delete main`) ; sans refspec,
     la branche amont de la branche courante, ou à défaut la branche courante ;
     `--all` et `--mirror` touchent tout. Dans le doute (variable, branche
-    introuvable, tête détachée), le clic ;
+    introuvable, tête détachée), le clic ; une boucle `for b in x y` sur des
+    noms écrits en clair se lit nom par nom (14/12/2026) ;
   · un `git merge` dont la branche qui reçoit est une branche principale
     (`main`, `master`) : la branche courante du dossier visé, ou celle qu'un
     `git checkout` / `git switch` plus tôt sur la même ligne vient de prendre ;
@@ -169,9 +170,71 @@ def _push_principal(args, dossier, courante, amont, prise, principales=PRINCIPAL
     return None
 
 
+_LITTERAL = re.compile(r"^[A-Za-z0-9._/@+:-]+$")
+
+
+def _recoupe(jetons):
+    """Un `;` collé à la fin d'un jeton (`));`) ferme aussi la commande (14/12/2026).
+
+    Vérifié mauvais le 14/12 : dans `for b in $(git branch …)); do git push
+    origin main; done`, le `;` restait collé aux parenthèses, le `git push`
+    était lu comme la suite du `git branch`, et le push vers `main` passait
+    sans le clic.
+    """
+    out = []
+    for t in jetons:
+        if len(t) > 1 and t.endswith(";") and t not in P.FINS:
+            out.extend([t.rstrip(";"), ";"])
+        else:
+            out.append(t)
+    return out
+
+
+def _boucles(jetons, cmd):
+    """Les variables d'une boucle `for X in a b c` sur des noms écrits en clair (14/12/2026).
+
+    Mesuré le 14/12 : `for b in x y; do git push origin "$b"; done` vers des
+    branches de travail ouvrait la fenêtre du doute, et deux agents sont restés
+    2 h 30 devant. Une liste écrite en toutes lettres se lit : on juge chaque
+    nom. Rien n'est lié si la variable est réaffectée ailleurs sur la ligne
+    (`X=…`, `read`), ou si un mot de la liste n'est pas un nom en clair.
+    """
+    liees = {}
+    i = 0
+    while i + 2 < len(jetons):
+        if jetons[i] == "for" and jetons[i + 2] == "in" and re.match(r"^[A-Za-z_]\w*$", jetons[i + 1]):
+            var, j, mots = jetons[i + 1], i + 3, []
+            while j < len(jetons) and jetons[j] not in P.FINS and jetons[j] != "do":
+                mots.append(jetons[j])
+                j += 1
+            if mots and all(_LITTERAL.match(m) for m in mots):
+                liees.setdefault(var, []).extend(mots)
+            else:
+                liees[var] = None
+            i = j
+            continue
+        i += 1
+    for var in list(liees):
+        if liees[var] is None or re.search(r"(^|[\s;&|(])%s=|\bread\b" % re.escape(var), cmd):
+            del liees[var]
+    return liees
+
+
+def _deplie(args, liees):
+    """Les jeux d'arguments une fois chaque variable de boucle remplacée, ou [args]."""
+    jeux = [list(args)]
+    for var, valeurs in liees.items():
+        motif = re.compile(r"\$\{%s\}|\$%s(?![A-Za-z0-9_])" % (re.escape(var), re.escape(var)))
+        if not any(motif.search(a) for a in args):
+            continue
+        jeux = [[motif.sub(v, a) for a in jeu] for jeu in jeux for v in valeurs]
+    return jeux
+
+
 def a_envoyer(cmd, base, courante=_courante, amont=_amont, principales=PRINCIPALES):
     """La raison si la ligne pousse ou fusionne vers une branche principale, sinon None."""
-    jetons = P._jetons(cmd)
+    jetons = _recoupe(P._jetons(cmd))
+    liees = _boucles(jetons, cmd)
     cwd, prises, i = base, {}, 0
     while i < len(jetons):
         t = jetons[i]
@@ -192,8 +255,14 @@ def a_envoyer(cmd, base, courante=_courante, amont=_amont, principales=PRINCIPAL
             if verbe == "push":
                 if not ({"--dry-run", "-n"} & set(args)):
                     cle = os.path.normcase(dossier)
-                    vise = _push_principal(args, dossier, courante, amont, prises.get(cle),
-                                           principales)
+                    vise = None
+                    for jeu in _deplie(args, liees):
+                        v = _push_principal(jeu, dossier, courante, amont, prises.get(cle),
+                                            principales)
+                        if v is not None and v != "?":
+                            vise = v
+                            break
+                        vise = vise or v
                     if vise == "?":
                         return "`git push` dont la branche visée ne se lit pas (variable, tête détachée)"
                     if vise is not None:
