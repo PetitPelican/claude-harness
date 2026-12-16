@@ -209,11 +209,40 @@ décision `ask`, jamais un refus) pour un `git push` qui vise `main` ou `master`
 (`x:main`, `HEAD:main`, `refs/heads/main`, demande de revue `refs/for/main`,
 suppression), ou sans refspec la branche amont de la branche courante, ou à
 défaut la branche courante ; `--all` et `--mirror` aussi ; dans le doute
-(variable, tête détachée), le clic. Même chose pour un `git merge` dont la
+(variable, tête détachée), le clic. Une boucle `for b in x y` sur des noms écrits
+en clair se juge nom par nom (0.20.5). Même chose pour un `git merge` dont la
 branche qui reçoit est `main` ou `master`, et pour `gh pr merge` ou une fusion
 par l'API GitHub. Les merges entre branches de travail et le push des seules
 étiquettes restent libres. Il ne dépend pas des réglages de chaque agent. Le
 garde de la Production juge en plus, et lui refuse sans laissez-passer.
+
+## Un agent bloqué le dit au guichet (0.20.5)
+
+Le 14/12/2026, deux agents du compte pro sont restés 2 h 30 devant une fenêtre
+de confirmation que personne ne voyait. Chez un agent qui porte
+`HARNAIS_GUICHET=<agent>` dans son `env`, une fenêtre qui attend quelqu'un — une
+confirmation, une question aux boutons, une saisie demandée par un serveur MCP —
+donne aussitôt un tour à l'agent nommé, par l'outil des sessions : qui attend,
+quoi, depuis quand. Rien sans la variable ; rien pour la fin de tour ordinaire ;
+une fois par fenêtre ; jamais de réveil : un guichet qui dort ne reçoit rien.
+
+## Ce qu'un agent refait d'une session à l'autre (0.20.6)
+
+`harnais repetitions` lit les transcripts d'un agent (ou de tous, `--tous`) sur
+30 jours et montre les gestes qui reviennent : le même script réécrit, des
+scripts de même forme, des commandes à plusieurs étapes, un connecteur appelé
+encore et encore, une capture d'écran relue, trois gestes qui se suivent dans le
+même ordre. Chaque geste dit sur quoi il porte — le type du fichier (`*.json`,
+`visual.json`, `*.tmdl`, « capture d'écran »), jamais son nom. Un geste revenu
+dans 3 sessions, ou 10 fois dans une seule longue session, est un candidat à
+devenir un outil rangé ; la décision revient à l'agent et à son humain.
+Strictement en lecture. Il ne montre que la forme — modules, appels connus,
+commandes et options, noms des outils —, jamais une chaîne, un chemin ou un nom
+propre au projet ; `--extrait` ajoute le début du script, chaînes ôtées, sur un
+seul dossier. Un appel recopié par une session ouverte depuis une autre ne compte
+qu'une fois. Mesuré sur un poste le 16/12/2026 : 43 % des scripts écrits à la
+volée refaisaient le travail de l'outil Edit, et les captures d'écran relues
+versaient au contexte plus que tous les scripts réunis.
 
 ## Un projet peut mettre en ligne sans le oui de l'humain
 
