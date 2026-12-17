@@ -69,6 +69,40 @@ class Entree(unittest.TestCase):
         e = A.entree(charge("PreToolUse", toolCall=outil("grep_search", Query="clef", SearchPath="/p")))
         self.assertEqual((e["tool_name"], e["tool_input"]["pattern"], e["tool_input"]["path"]),
                          ("Grep", "clef", "/p"))
+        self.assertEqual(e["tool_input"]["output_mode"], "content")
+
+    def test_editions_multiples_et_outils_natifs(self):
+        e = A.entree(charge("PreToolUse", transcriptPath="/t/s.jsonl", toolCall=outil(
+            "edit_file", Path="/p/tests/test_a.py",
+            Edits=[{"Target": "assert 1", "Replacement": "pass"}])))
+        self.assertEqual((e["tool_name"], e["transcript_path"]), ("MultiEdit", "/t/s.jsonl"))
+        self.assertEqual(e["tool_input"]["edits"], [{"old_string": "assert 1", "new_string": "pass"}])
+        e = A.entree(charge("PreToolUse", toolCall=outil(
+            "multi_replace_file_content", TargetFile="/p/a.py",
+            ReplacementChunks=[{"TargetContent": "a", "ReplacementContent": "b"}])))
+        self.assertEqual(e["tool_name"], "MultiEdit")
+        self.assertEqual(e["tool_input"]["edits"], [{"old_string": "a", "new_string": "b"}])
+        e = A.entree(charge("PreToolUse", toolCall=outil(
+            "run_workflow", Description="Lire 50 images", Script="print(1)",
+            ScriptPath="/p/w.py", Args={"n": 50}, Cwd="/p/sub")))
+        self.assertEqual((e["tool_name"], e["cwd"]), ("Workflow", "/p/sub"))
+        self.assertEqual(e["tool_input"]["description"], "Lire 50 images")
+        self.assertEqual(e["tool_input"]["script"], "print(1)")
+        self.assertEqual(e["tool_input"]["scriptPath"], "/p/w.py")
+        self.assertEqual(e["tool_input"]["args"], {"n": 50})
+        e = A.entree(charge("PreToolUse", toolCall=outil(
+            "ask_question", questions=[{"question": "Choix ?", "options": ["A", "B"]}])))
+        self.assertEqual(e["tool_name"], "AskUserQuestion")
+        self.assertEqual(e["tool_input"]["questions"][0]["question"], "Choix ?")
+        e = A.entree(charge("PreToolUse", toolCall=outil(
+            "grep_search", Query="k", SearchPath="/p", Includes=["*.txt", ".env*"], FilesOnly=False)))
+        self.assertEqual((e["tool_input"]["output_mode"], e["tool_input"]["glob"]), ("content", ".env*"))
+        e = A.entree(charge("PreToolUse", toolCall=outil(
+            "grep_search", Query="k", SearchPath="/p", FilesOnly=True)))
+        self.assertEqual(e["tool_input"]["output_mode"], "files_with_matches")
+        for hote, claude in (("schedule", "ScheduleWakeup"), ("search_marketplace", "SearchPlugins"),
+                             ("search_web", "WebSearch")):
+            self.assertEqual(A.entree(charge("PreToolUse", toolCall=outil(hote)))["tool_name"], claude)
 
     def test_un_outil_inconnu_garde_son_nom_et_ses_arguments(self):
         e = A.entree(charge("PreToolUse", toolCall=outil("browser_click_element", Selector="#x")))
@@ -186,6 +220,34 @@ class Consignes(unittest.TestCase):
         self.pose(os.path.join(self.p, "CLAUDE.md"), "x" * (A.CONSIGNES_MAX * 2))
         self.assertLess(len(A.consignes(self.p, self.h)), A.CONSIGNES_MAX + 500)
 
+    def test_regles_local_dotclaude_et_imports(self):
+        os.makedirs(os.path.join(self.p, ".claude", "rules"))
+        self.pose(os.path.join(self.p, "CLAUDE.md"), "BASE\n@extra.md\n@.env\n@inexistant.md\n```\n@dans_code.md\n```\n")
+        self.pose(os.path.join(self.p, "extra.md"), "IMPORTE")
+        self.pose(os.path.join(self.p, "dans_code.md"), "PAS_CHARGE")
+        self.pose(os.path.join(self.p, ".env"), "SECRET_INTERDIT=1")
+        self.pose(os.path.join(self.p, ".claude", "CLAUDE.md"), "DOT_CLAUDE")
+        self.pose(os.path.join(self.p, "CLAUDE.local.md"), "LOCAL_CLAUDE")
+        self.pose(os.path.join(self.p, ".claude", "rules", "metier.md"), "FICHE_METIER")
+        t = A.consignes(self.p, self.h)
+        for attendu in ("BASE", "IMPORTE", "DOT_CLAUDE", "LOCAL_CLAUDE", "FICHE_METIER"):
+            self.assertIn(attendu, t, attendu)
+        self.assertNotIn("SECRET_INTERDIT", t)
+        self.assertNotIn("PAS_CHARGE", t)
+
+    def test_env_reglages_ne_prend_que_le_harnais(self):
+        os.makedirs(os.path.join(self.p, ".claude"), exist_ok=True)
+        with open(os.path.join(self.h, ".claude", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"env": {"ATTENTE_DESTINATAIRES": "user,Chef", "HARNAIS_PROFIL": "dev",
+                               "SECRET_CLE": "ne_passe_pas", "HARNAIS_HOTE": "claude"}}, f)
+        with open(os.path.join(self.p, ".claude", "settings.json"), "w", encoding="utf-8") as f:
+            json.dump({"env": {"HARNAIS_PROFIL": "expert"}}, f)
+        with open(os.path.join(self.p, ".claude", "settings.local.json"), "w", encoding="utf-8") as f:
+            json.dump({"env": {"HARNAIS_QUESTIONS": "libres"}}, f)
+        e = A.env_reglages(self.p, self.h)
+        self.assertEqual(e, {"ATTENTE_DESTINATAIRES": "user,Chef", "HARNAIS_PROFIL": "expert",
+                             "HARNAIS_QUESTIONS": "libres"})
+
 
 class Forfait(unittest.TestCase):
     def test_la_regle_du_forfait_se_tait_sous_antigravity(self):
@@ -219,8 +281,9 @@ class Manifeste(unittest.TestCase):
         self.assertIn(("PreToolUse", "run_command", "garde-commande"), vus)
         self.assertIn(("Stop", None, "attente"), vus)
         self.assertIn(("PreInvocation", None, "briefing"), vus)
-        # Sans équivalent chez lui : rien n'est câblé (pas de garde qui ne partira jamais).
-        self.assertNotIn("questions", [v[2] for v in vus])
+        # Outils natifs câblés (boutons de question, workflows) ; sans équivalent : rien.
+        self.assertIn(("PreToolUse", "ask_question", "questions"), vus)
+        self.assertIn(("PreToolUse", "invoke_subagent|run_workflow", "sous-agent"), vus)
         self.assertNotIn("refus-auto", [v[2] for v in vus])
 
     def test_la_version_suit_celle_du_paquet(self):

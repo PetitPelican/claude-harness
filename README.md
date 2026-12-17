@@ -303,8 +303,8 @@ citée>"`. La citation est vérifiée au moment du geste dans la transcription :
 elle doit venir d'un message tapé par l'humain ou d'une réponse aux boutons,
 depuis moins de 3 h. Un autre agent ou un outil ne peut pas la fournir. Le
 laissez-passer vaut 30 min pour l'agent qui l'a posé ; tout est journalisé.
-Sous Antigravity, la garde juge les commandes et les retouches, mais pas le
-laissez-passer, faute de transcription au même format.
+Sous Antigravity, la garde juge les commandes, les retouches simples et multiples,
+et vérifie le laissez-passer sur les messages humains de sa transcription.
 
 Rejouée sur 30 jours de gestes d'un poste (29 500 gestes) : 8 refus, dont des
 assertions retirées et un essai retiré du dépôt, que l'agent aurait dû dire.
@@ -488,16 +488,21 @@ dans un second processus et rend la réponse dans sa forme :
 
 | Chez Claude Code | Chez Antigravity | Ce qui part |
 |---|---|---|
-| début de session | début de session | le briefing, puis les `CLAUDE.md` (machine, dossiers parents, projet) qu'Antigravity ne lit pas seul |
+| début de session | début de session | le briefing, puis les consignes (`CLAUDE.md`, `.claude/CLAUDE.md`, `CLAUDE.local.md`, `.claude/rules/`, `@imports`) qu'Antigravity ne lit pas seul |
 | message de l'humain | premier appel du modèle d'un tour | le briefing, la bascule de projet |
-| avant un outil | avant un outil | commandes, lectures, écritures, sous-agents : refus, demande ou rien |
+| avant un outil | avant un outil | commandes, lectures, recherches, écritures (simples et multiples), questions à boutons, sous-agents et workflows : refus, demande ou rien |
 | après un outil | après un outil | le journal des commits, l'usage de la mémoire |
 | fin de tour | fin de tour | les gardes de fin de tour : un renvoi fait repartir l'agent |
 
-Sans équivalent, donc pas câblé : le refus de permission, la garde des
-questions aux boutons, celles des pages publiées et des sessions. La règle
-« sous-agents au modèle du forfait » se tait (elle nomme des modèles Claude).
-Rien à dire s'écrit par rien : un `{}` avant un outil y est lu comme un refus.
+Les variables `env` propres au harnais (`HARNAIS_*`, `ATTENTE_*`, `CLAUDE_MEMOIRE_*`)
+déclarées dans les réglages Claude (machine, projet, local) sont transmises aux
+gardes rejouées. Le verrou des consignes protège aussi `GEMINI.md`, `AGENTS.md`,
+`CLAUDE.local.md` et les dossiers `rules/` contre les agents non gardiens.
+
+Sans équivalent, donc pas câblé : le refus de permission, les pages publiées et
+l'ouverture de sessions. La règle « sous-agents au modèle du forfait » se tait
+(elle nomme des modèles Claude). Rien à dire s'écrit par rien : un `{}` avant un
+outil y est lu comme un refus.
 
 **Les droits refusés d'un projet (0.20.2).** Sous Claude Code, c'est l'hôte qui
 applique `permissions.deny` ; Antigravity ne lit pas ces réglages. Mesuré le

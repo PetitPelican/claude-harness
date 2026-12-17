@@ -90,6 +90,23 @@ class Verrou(unittest.TestCase):
         self.en("CTO-bis")
         self.assertIsNotNone(consignes.juge(edit("/x/CLAUDE.md")))
 
+    def test_regles_antigravity_et_dossier_rules_verrouilles(self):
+        self.en("Alpha PO")
+        for d in (edit("/x/Projet/GEMINI.md", "Write"), edit("/x/Projet/AGENTS.md"),
+                  edit("/x/Projet/CLAUDE.local.md"), edit("/x/Projet/.agents/rules/r.md", "Write"),
+                  edit("/x/Projet/.claude/rules/qa.md"),
+                  bash("echo x > GEMINI.md"), bash("echo x >> AGENTS.md"),
+                  bash("echo x > .agents/rules/r.md"), bash("rm -f .claude/rules/qa.md")):
+            self.assertIsNotNone(consignes.juge(d), d)
+        # TÉMOIN : lire, citer, ou écrire un fichier hors rules/ passe.
+        for d in (bash("cat GEMINI.md"), bash('echo "voir AGENTS.md" >> todo.md'),
+                  edit("/x/Projet/docs/rules/guide.md"), edit("/x/Projet/GEMINI.md.bak")):
+            self.assertIsNone(consignes.juge(d), d)
+        # Gardien autorisé sur les mêmes fichiers.
+        self.en("Harness")
+        for d in (edit("/x/Projet/GEMINI.md", "Write"), edit("/x/Projet/.agents/rules/r.md")):
+            self.assertIsNone(consignes.juge(d), d)
+
     def test_par_le_lanceur(self):
         """Le hook tel qu'il part : le refus sort en JSON de décision."""
         d = os.path.join(tempfile.mkdtemp(prefix="consignes-"), "Alpha")

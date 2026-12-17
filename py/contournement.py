@@ -366,11 +366,22 @@ def _normal(t):
 
 _HORS = ("<cross-session-message", "<task-notification", "<system-reminder",
          "<local-command", "<command-name>", "<agent-message", "[SYSTEM NOTIFICATION")
+_AGY_META = re.compile(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", re.S)
+_AGY_REQ = re.compile(r"</?USER_REQUEST>")
+
+
+def _horodate(brut):
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(str(brut or "").replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 def paroles_humaines(chemin, maintenant=None, fenetre=FENETRE):
-    """Ce que l'humain a tapé, et ses réponses aux boutons, depuis `fenetre` secondes."""
-    import datetime
+    """Ce que l'humain a tapé, et ses réponses aux boutons, depuis `fenetre` secondes.
+    Lit les transcriptions Claude Code (`type: user`, `timestamp`, `message`) et
+    Antigravity (`source: USER_EXPLICIT`, `type: USER_INPUT`, `created_at`, `content`)."""
     if not isinstance(chemin, str) or not chemin:
         return []
     try:
@@ -389,6 +400,16 @@ def paroles_humaines(chemin, maintenant=None, fenetre=FENETRE):
             continue
         if not isinstance(e, dict):
             continue
+        if e.get("source") == "USER_EXPLICIT" and e.get("type") == "USER_INPUT":
+            quand = _horodate(e.get("created_at") or e.get("timestamp"))
+            if quand is None or quand < borne:
+                continue
+            contenu = e.get("content")
+            if isinstance(contenu, str):
+                t = _AGY_REQ.sub("", _AGY_META.sub("", contenu)).strip()
+                if t and not any(h in t for h in _HORS):
+                    rendu.append(t)
+            continue
         m = e.get("message") if isinstance(e.get("message"), dict) else {}
         c = m.get("content")
         if e.get("type") == "assistant" and isinstance(c, list):
@@ -399,12 +420,8 @@ def paroles_humaines(chemin, maintenant=None, fenetre=FENETRE):
             continue
         if e.get("type") != "user" or e.get("isMeta") is True:
             continue
-        try:
-            quand = datetime.datetime.fromisoformat(
-                str(e.get("timestamp", "")).replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            continue
-        if quand < borne:
+        quand = _horodate(e.get("timestamp"))
+        if quand is None or quand < borne:
             continue
         if isinstance(c, str):
             textes = [c]

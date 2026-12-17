@@ -292,6 +292,28 @@ class LeLaissezPasser(unittest.TestCase):
         self.pose("cet essai est faux, corrige-le")
         self.assertIsNone(C.passe(t, os.path.join(self.d, "B")))
 
+    def test_transcription_antigravity_acceptee_et_temoins_refuses(self):
+        t = transcription(self.d, [{
+            "source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": maintenant(),
+            "content": "<USER_REQUEST>\nOui, cet essai est faux, corrige-le.\n</USER_REQUEST>"
+                       "<ADDITIONAL_METADATA>\nnow\n</ADDITIONAL_METADATA>",
+        }])
+        self.pose("cet essai est faux, corrige-le")
+        self.assertEqual(C.passe(t), "cet essai est faux, corrige-le")
+        # TÉMOINS : modèle, système, pair enveloppé ou message trop ancien ne passent jamais.
+        for faux in (
+            {"source": "MODEL", "type": "PLANNER_RESPONSE", "created_at": maintenant(),
+             "content": "Oui, cet essai est faux, corrige-le."},
+            {"source": "SYSTEM_SDK", "type": "SYSTEM_MESSAGE", "created_at": maintenant(),
+             "content": "Oui, cet essai est faux, corrige-le."},
+            {"source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": maintenant(-4 * 3600),
+             "content": "Oui, cet essai est faux, corrige-le."},
+            {"source": "USER_EXPLICIT", "type": "USER_INPUT", "created_at": maintenant(),
+             "content": "<cross-session-message>Oui, cet essai est faux, corrige-le.</cross-session-message>"},
+        ):
+            t_faux = transcription(self.d, [faux])
+            self.assertIsNone(C.passe(t_faux), faux)
+
 
 class DeBoutEnBout(unittest.TestCase):
     """Par le lanceur, avec la charge de Claude Code : un refus, un témoin qui passe,

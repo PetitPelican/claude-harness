@@ -54,6 +54,7 @@ ECRIT = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 LIT = ("Read", "Grep", "Glob")
 COMMANDE = ("Bash", "PowerShell")
 SOUS_AGENT = ("Agent", "Task")
+MAPPES = ("Workflow", "AskUserQuestion", "ScheduleWakeup", "SearchPlugins", "WebSearch")
 # Une règle : `Outil` ou `Outil(motif)`.
 FORME = re.compile(r"^\s*([A-Za-z_][\w.-]*)\s*(?:\((.*)\))?\s*$", re.S)
 HOTE = re.compile(r"^[a-z][a-z0-9_]*$")
@@ -113,7 +114,7 @@ def tenue(regle):
         return False
     if nom in COMMANDE or nom in ECRIT or nom == "Read":
         return True
-    if nom in SOUS_AGENT or nom in ("Grep", "Glob"):
+    if nom in SOUS_AGENT or nom in ("Grep", "Glob") or nom in MAPPES:
         return motif is None
     return bool(HOTE.match(nom)) and not nom.startswith("mcp_")
 

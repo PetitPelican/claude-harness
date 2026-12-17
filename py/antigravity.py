@@ -48,9 +48,14 @@ OUTILS = {
     "read_file": "Read", "view_file": "Read",
     "grep_search": "Grep",
     "write_file": "Write", "write_to_file": "Write",
-    "replace_file_content": "Edit", "edit_file": "Edit", "multi_replace_file_content": "Edit",
+    "replace_file_content": "Edit", "edit_file": "Edit", "multi_replace_file_content": "MultiEdit",
     "notebook_edit": "NotebookEdit",
     "invoke_subagent": "Agent",
+    "run_workflow": "Workflow",
+    "ask_question": "AskUserQuestion",
+    "schedule": "ScheduleWakeup",
+    "search_marketplace": "SearchPlugins",
+    "search_web": "WebSearch",
 }
 MOMENTS = {"PreInvocation": "UserPromptSubmit"}
 # Les noms d'arguments se lisent largement. Vus en session réelle (07 et
@@ -130,6 +135,32 @@ def projet(d):
     return c if isinstance(c, str) and c else os.getcwd()
 
 
+def _morceaux_edition(args):
+    """Liste normalisée `[{old_string, new_string}]` depuis `Edits` ou `ReplacementChunks`."""
+    bruts = args.get("Edits") if isinstance(args.get("Edits"), list) else args.get("ReplacementChunks")
+    if not isinstance(bruts, list) or not bruts:
+        return None
+    return [{
+        "old_string": _premier(c, _ANCIEN) or "",
+        "new_string": _premier(c, _NOUVEAU) or _premier(c, _CONTENU) or "",
+    } for c in bruts if isinstance(c, dict)]
+
+
+def _glob_grep(args):
+    """Un motif unique depuis `Includes` (Antigravity), en priorisant un fichier de secrets."""
+    inc = args.get("Includes")
+    if not isinstance(inc, list):
+        return None
+    valides = [x for x in inc if isinstance(x, str) and x.strip()]
+    if not valides:
+        return None
+    import coffre
+    for x in valides:
+        if coffre.fichier_secret(x) or ".env" in x.lower() or "mcp.json" in x.lower():
+            return x
+    return valides[0]
+
+
 def entree(d):
     """La charge d'Antigravity, dans la forme que Claude Code donne à un crochet."""
     moment = d.get("hookEventName") or ""
@@ -139,6 +170,8 @@ def entree(d):
         "cwd": d.get("cwd") or projet(d),
         "hote": "antigravity",
     }
+    if isinstance(d.get("transcriptPath"), str) and d["transcriptPath"]:
+        out["transcript_path"] = d["transcriptPath"]
     tc = d.get("toolCall")
     if isinstance(tc, dict):
         nom = tc.get("name") or ""
@@ -149,18 +182,42 @@ def entree(d):
             ti["command"] = args.get("CommandLine") if isinstance(args.get("CommandLine"), str) else ""
             if isinstance(args.get("Cwd"), str) and args["Cwd"]:
                 out["cwd"] = args["Cwd"]
-        elif outil in ("Read", "Write", "Edit", "NotebookEdit"):
+        elif outil in ("Read", "Write", "Edit", "MultiEdit", "NotebookEdit"):
             ti["file_path"] = _premier(args, _CHEMIN) or ""
             if outil == "Write":
                 ti["content"] = _premier(args, _CONTENU) or ""
-            if outil == "Edit":
-                ti["old_string"] = _premier(args, _ANCIEN) or ""
-                ti["new_string"] = _premier(args, _NOUVEAU) or _premier(args, _CONTENU) or ""
+            elif outil in ("Edit", "MultiEdit"):
+                morceaux = _morceaux_edition(args)
+                if morceaux is not None:
+                    outil = "MultiEdit"
+                    ti["edits"] = morceaux
+                elif outil == "Edit":
+                    ti["old_string"] = _premier(args, _ANCIEN) or ""
+                    ti["new_string"] = _premier(args, _NOUVEAU) or _premier(args, _CONTENU) or ""
+                else:
+                    ti["edits"] = []
         elif outil == "Grep":
             ti["pattern"] = _premier(args, _MOTIF) or ""
             ti["path"] = _premier(args, _OU) or ""
+            if "output_mode" not in ti:
+                ti["output_mode"] = "files_with_matches" if args.get("FilesOnly") else "content"
+            if "glob" not in ti:
+                g = _glob_grep(args)
+                if g is not None:
+                    ti["glob"] = g
         elif outil == "Agent":
             ti["prompt"] = _premier(args, _CONSIGNE) or ""
+        elif outil == "Workflow":
+            if isinstance(args.get("Description"), str):
+                ti["description"] = args["Description"]
+            if isinstance(args.get("Script"), str):
+                ti["script"] = args["Script"]
+            if isinstance(args.get("ScriptPath"), str):
+                ti["scriptPath"] = args["ScriptPath"]
+            if args.get("Args") is not None:
+                ti["args"] = args["Args"]
+            if isinstance(args.get("Cwd"), str) and args["Cwd"]:
+                out["cwd"] = args["Cwd"]
         out["tool_name"] = outil
         out["outil_hote"] = nom
         out["tool_input"] = ti
@@ -265,38 +322,156 @@ def sortie(moment, sorti, erreur, code, sous=None):
 
 
 CONSIGNES_MAX = 30000
+_ENV_PREFIXES = ("HARNAIS_", "ATTENTE_", "CLAUDE_MEMOIRE_")
+_ENV_RESERVEES = {"HARNAIS_HOTE", "HARNAIS_TRADUIT", "HARNAIS_PYTHON"}
+
+
+def env_reglages(dossier, maison=None):
+    """Variables `env` du harnais lues dans les réglages Claude (machine, projet, local).
+    Antigravity ne lit pas `.claude/settings.json` : sans cela, `ATTENTE_DESTINATAIRES`,
+    `HARNAIS_PROFIL`, `HARNAIS_PROJETS`, `HARNAIS_TACHES`… restent muets. Seuls les
+    préfixes du harnais passent, jamais un secret ni une variable système."""
+    if maison is None:
+        maison = os.environ.get("HOME") or os.environ.get("USERPROFILE") or ""
+    sources = []
+    if maison:
+        sources.append(os.path.join(maison, ".claude", "settings.json"))
+    if dossier:
+        sources.append(os.path.join(dossier, ".claude", "settings.json"))
+        sources.append(os.path.join(dossier, ".claude", "settings.local.json"))
+    out = {}
+    for s in sources:
+        try:
+            with open(s, encoding="utf-8-sig") as f:
+                j = json.load(f)
+        except (OSError, ValueError, RecursionError):
+            continue
+        bloc = j.get("env") if isinstance(j, dict) else None
+        if not isinstance(bloc, dict):
+            continue
+        for k, v in bloc.items():
+            if (isinstance(k, str) and isinstance(v, str)
+                    and k.startswith(_ENV_PREFIXES) and k not in _ENV_RESERVEES):
+                out[k] = v
+    return out
+
+
+def _regles_dossier(racine_rules):
+    """Tous les `.md` d'un dossier `.claude/rules/`, triés de façon stable."""
+    if not os.path.isdir(racine_rules):
+        return []
+    out = []
+    for base, dirs, noms in os.walk(racine_rules):
+        dirs.sort()
+        for n in sorted(noms):
+            if n.lower().endswith(".md"):
+                out.append(os.path.join(base, n))
+    return out
+
+
+def _dans_bornes(cible, bornes):
+    try:
+        r = os.path.normcase(os.path.realpath(cible))
+    except (OSError, ValueError):
+        return False
+    for b in bornes:
+        if not b:
+            continue
+        try:
+            rb = os.path.normcase(os.path.realpath(b))
+        except (OSError, ValueError):
+            continue
+        if r == rb or r.startswith(rb.rstrip(os.sep) + os.sep):
+            return True
+    return False
+
+
+def _imports_de(texte, source, maison, bornes):
+    """Directives `@chemin` d'un fichier de consignes (hors blocs de code et secrets)."""
+    import re
+    import coffre
+    base = os.path.dirname(os.path.abspath(source))
+    out, dans_code = [], False
+    for l in texte.splitlines():
+        if l.lstrip().startswith("```"):
+            dans_code = not dans_code
+            continue
+        if dans_code:
+            continue
+        m = re.match(r"^\s*@([^\s`\"'<>]+)\s*$", l)
+        if not m:
+            continue
+        brut = m.group(1).rstrip(".,;:)")
+        if not brut or "@" in brut:
+            continue
+        if brut.startswith("~/") and maison:
+            cible = os.path.join(maison, brut[2:])
+        elif os.path.isabs(brut):
+            cible = brut
+        else:
+            cible = os.path.join(base, brut)
+        if not os.path.isfile(cible):
+            continue
+        if coffre.fichier_secret(cible) or not _dans_bornes(cible, bornes):
+            continue
+        out.append(cible)
+    return out
 
 
 def consignes(dossier, maison=None):
-    """Les `CLAUDE.md` que Claude Code charge d'office et qu'Antigravity ne lit
-    pas (il lit `AGENTS.md` et `GEMINI.md`) : celui de la machine, puis ceux des
-    dossiers parents, du plus large au projet. Injectés au début de session,
-    pour que l'agent Gemini reçoive les mêmes consignes que l'agent Claude."""
+    """Les consignes que Claude Code charge d'office et qu'Antigravity ne lit pas :
+    `~/.claude/CLAUDE.md` et `~/.claude/rules/`, les `CLAUDE.md` / `.claude/CLAUDE.md`
+    / `CLAUDE.local.md` des dossiers parents jusqu'au projet, `.claude/rules/` du
+    projet, et les `@imports` de fichiers existants. Injectés au début de session."""
     if maison is None:
         maison = os.environ.get("HOME") or os.environ.get("USERPROFILE") or ""
     fichiers = []
     if maison:
         fichiers.append(os.path.join(maison, ".claude", "CLAUDE.md"))
+        fichiers.extend(_regles_dossier(os.path.join(maison, ".claude", "rules")))
     chaine, d = [], os.path.abspath(dossier)
     for _ in range(8):
-        chaine.append(os.path.join(d, "CLAUDE.md"))
+        chaine.append(d)
         parent = os.path.dirname(d)
         if parent == d or (maison and os.path.normcase(d) == os.path.normcase(os.path.abspath(maison))):
             break
         d = parent
-    fichiers.extend(reversed(chaine))
-    blocs, total = [], 0
-    for f in fichiers:
+    for etage in reversed(chaine):
+        fichiers.append(os.path.join(etage, "CLAUDE.md"))
+        fichiers.append(os.path.join(etage, ".claude", "CLAUDE.md"))
+        fichiers.append(os.path.join(etage, "CLAUDE.local.md"))
+    fichiers.extend(_regles_dossier(os.path.join(os.path.abspath(dossier), ".claude", "rules")))
+
+    bornes = [b for b in (dossier, maison) if b]
+    blocs, vus, total = [], set(), 0
+
+    def charge(f, prof=0):
+        nonlocal total
+        if total >= CONSIGNES_MAX or prof > 3:
+            return
+        try:
+            cle = os.path.normcase(os.path.realpath(f))
+        except (OSError, ValueError):
+            cle = os.path.normcase(os.path.abspath(f))
+        if cle in vus:
+            return
         try:
             with open(f, encoding="utf-8") as h:
                 t = h.read().strip()
         except (OSError, ValueError):
-            continue
-        if not t or total >= CONSIGNES_MAX:
-            continue
-        t = t[:CONSIGNES_MAX - total]
-        total += len(t)
-        blocs.append("── %s ──\n%s" % (f, t))
+            return
+        vus.add(cle)
+        if not t:
+            return
+        morceau = t[:CONSIGNES_MAX - total]
+        total += len(morceau)
+        blocs.append("── %s ──\n%s" % (f, morceau))
+        for imp in _imports_de(t, f, maison, bornes):
+            charge(imp, prof + 1)
+
+    for f in fichiers:
+        charge(f, 0)
+
     import droits
     refus = droits.annonce(dossier, maison)
     if not blocs:
@@ -331,6 +506,8 @@ def joue(sous, texte):
 def _joue(sous, d, moment):
     limite = delai(sous, moment)
     env = dict(os.environ)
+    for k, v in env_reglages(projet(d)).items():
+        env.setdefault(k, v)
     env["CLAUDE_PROJECT_DIR"] = projet(d)
     env["HARNAIS_HOTE"] = "antigravity"
     env["HARNAIS_TRADUIT"] = "1"
@@ -385,6 +562,8 @@ VERS_LUI = {
     "NotebookEdit": ("notebook_edit",),
     "Agent": ("invoke_subagent",),
     "Task": ("invoke_subagent",),
+    "Workflow": ("run_workflow",),
+    "AskUserQuestion": ("ask_question",),
 }
 MOMENTS_VERS_LUI = {"SessionStart": "SessionStart", "UserPromptSubmit": "PreInvocation",
                     "PreToolUse": "PreToolUse", "PostToolUse": "PostToolUse", "Stop": "Stop"}
