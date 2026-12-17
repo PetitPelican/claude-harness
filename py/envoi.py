@@ -12,8 +12,14 @@ Décision du 01/12/2026 (0.19.26) : un clic par push sur tous les agents, c'éta
 trop ; le push vers une branche de travail part seul, seul ce qui touche une
 branche principale attend.
 
+Décision du 17/12/2026 (0.20.9), pour tous les agents : sur leurs branches, ils
+travaillent en autonomie, demandes de fusion comprises ; le clic garde la branche de
+développement principale (`dev`) ET la Production. `dev` compte donc parmi les
+branches principales, et `gh pr merge` se juge sur la branche qui reçoit.
+
 CE QUI ATTEND LE CLIC DE L'HUMAIN (décision `ask`, jamais un refus) :
-  · un `git push` qui touche une branche principale (`main`, `master`), sous
+  · un `git push` qui touche une branche principale (`main`, `master`, `dev`,
+    `develop`, `development`, et celles que le projet déclare en `production:`), sous
     toutes ses formes (`git -C x push`, derrière `cd`, `env`, `Set-Location`, au
     milieu d'une ligne) — sauf `--dry-run` / `-n`. La cible : chaque refspec
     (`x:main`, `HEAD:main`, `main`, `refs/heads/main`, la demande de revue
@@ -23,12 +29,14 @@ CE QUI ATTEND LE CLIC DE L'HUMAIN (décision `ask`, jamais un refus) :
     introuvable, tête détachée), le clic ; une boucle `for b in x y` sur des
     noms écrits en clair se lit nom par nom (14/12/2026) ;
   · un `git merge` dont la branche qui reçoit est une branche principale
-    (`main`, `master`) : la branche courante du dossier visé, ou celle qu'un
-    `git checkout` / `git switch` plus tôt sur la même ligne vient de prendre ;
-  · `gh pr merge`, et l'API GitHub en écriture vers une fusion.
+    : la branche courante du dossier visé, ou celle qu'un `git checkout` /
+    `git switch` plus tôt sur la même ligne vient de prendre. Rattraper `dev` sur
+    `origin/dev` n'est pas une fusion ;
+  · `gh pr merge` vers une branche principale, ou dont la cible ne se lit pas (elle
+    est demandée à GitHub), et l'API GitHub en écriture vers une fusion.
 
 CE QUI PASSE : les commits ; le push d'une branche de travail ou des seules
-étiquettes (`--tags`) ; les merges entre branches de travail ;
+étiquettes (`--tags`) ; les merges et demandes de fusion entre branches de travail ;
 `git merge --abort` ; tout le reste.
 
 Le garde de la Production juge en plus, et lui REFUSE sans laissez-passer :
@@ -38,7 +46,7 @@ MISE EN LIGNE LIBRE (0.19.29, décision du 05/12/2026) : un projet dont les règ
 portent `production-oui: non` ne demande plus le clic pour ses branches de
 production déclarées (`production:`), à l'agent qui a le droit de les pousser ;
 la garde de la Production journalise chaque geste. Les autres branches
-principales, `gh pr merge` et le doute attendent toujours.
+principales et le doute attendent toujours.
 
 **fail-open** sur une entrée illisible : la commande suit ses réglages, comme avant.
 """
@@ -48,9 +56,11 @@ import sys
 
 import production as P
 
-PRINCIPALES = {"main", "master"}
+DEVELOPPEMENT = {"dev", "develop", "development"}
+PRINCIPALES = {"main", "master"} | DEVELOPPEMENT
 CD = {"cd", "pushd", "set-location", "sl", "push-location"}
-FUSION_API = re.compile(r"/merges\b|/pulls/\d+/merge\b")
+# Le hook a 30 s et, au-delà, laisse passer : trois lectures de 6 s au plus, puis le doute.
+LECTURES_GITHUB = 3
 
 
 def _verbe(jetons, k, fin, dossier):
@@ -108,6 +118,58 @@ def _amont(dossier):
         return ""
     amont = o.stdout.decode("utf-8", "replace").strip()
     return amont.split("/", 1)[1] if "/" in amont else amont
+
+
+def _cible_pr(dossier, demande, depot):
+    """La branche qui reçoit la demande de fusion, lue sur GitHub, ou "" si elle ne se lit pas."""
+    import subprocess
+    cmd = ["gh", "pr", "view"] + ([demande] if demande else []) + ["--json", "baseRefName",
+                                                                  "-q", ".baseRefName"]
+    if depot:
+        cmd += ["-R", depot]
+    try:
+        o = subprocess.run(cmd, cwd=dossier, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=6)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return o.stdout.decode("utf-8", "replace").strip() if o.returncode == 0 else ""
+
+
+# options de `gh pr merge` qui portent une valeur dans le jeton suivant
+FUSION_PORTEUSES = {"-b", "--body", "-F", "--body-file", "-t", "--subject", "-A", "--author-email",
+                    "--match-head-commit"}
+# La cible change sur la ligne même (`gh pr edit 3 --base main && gh pr merge 3`) : GitHub
+# rendrait l'ancienne. Un autre dépôt par l'environnement ne se lit pas non plus.
+CIBLE_BOUGE = re.compile(r"--base\b|\s-B\b|\bbase=|\bGH_(?:REPO|HOST)=")
+
+
+def _fusion_principale(args, depot, dossier, cible_pr, prise, principales):
+    """La branche principale qu'un `gh pr merge <args>` atteint, "?" dans le doute, ou None."""
+    demande, j = "", 0
+    while j < len(args):
+        a = args[j]
+        if a in FUSION_PORTEUSES:
+            j += 2
+            continue
+        if not a.startswith("-"):
+            demande = a
+            break
+        j += 1
+    demande = demande or prise or ""
+    if re.search(r"[$`*]", demande + depot):
+        return "?"
+    cible = cible_pr(dossier, demande, depot)
+    if not cible:
+        return "?"
+    return cible if cible in principales else None
+
+
+def _rattrapage(args, recoit):
+    """`git merge origin/dev` sur `dev` : la copie rattrape, rien n'entre dans `dev`."""
+    if recoit not in DEVELOPPEMENT:
+        return False
+    sources = [a for a in args if not a.startswith("-")]
+    return sources in (["origin/" + recoit], ["@{u}"], ["@{upstream}"])
 
 
 # options de `git push` qui portent une valeur dans le jeton suivant
@@ -173,23 +235,6 @@ def _push_principal(args, dossier, courante, amont, prise, principales=PRINCIPAL
 _LITTERAL = re.compile(r"^[A-Za-z0-9._/@+:-]+$")
 
 
-def _recoupe(jetons):
-    """Un `;` collé à la fin d'un jeton (`));`) ferme aussi la commande (14/12/2026).
-
-    Vérifié mauvais le 14/12 : dans `for b in $(git branch …)); do git push
-    origin main; done`, le `;` restait collé aux parenthèses, le `git push`
-    était lu comme la suite du `git branch`, et le push vers `main` passait
-    sans le clic.
-    """
-    out = []
-    for t in jetons:
-        if len(t) > 1 and t.endswith(";") and t not in P.FINS:
-            out.extend([t.rstrip(";"), ";"])
-        else:
-            out.append(t)
-    return out
-
-
 def _boucles(jetons, cmd):
     """Les variables d'une boucle `for X in a b c` sur des noms écrits en clair (14/12/2026).
 
@@ -207,7 +252,9 @@ def _boucles(jetons, cmd):
             while j < len(jetons) and jetons[j] not in P.FINS and jetons[j] != "do":
                 mots.append(jetons[j])
                 j += 1
-            if mots and all(_LITTERAL.match(m) for m in mots):
+            # Une liste illisible le reste : la boucle suivante, même en clair, ne la
+            # rachète pas (17/12/2026 : le garde plantait là, et tout passait).
+            if mots and all(_LITTERAL.match(m) for m in mots) and liees.get(var, []) is not None:
                 liees.setdefault(var, []).extend(mots)
             else:
                 liees[var] = None
@@ -231,11 +278,15 @@ def _deplie(args, liees):
     return jeux
 
 
-def a_envoyer(cmd, base, courante=_courante, amont=_amont, principales=PRINCIPALES):
+def a_envoyer(cmd, base, courante=_courante, amont=_amont, principales=PRINCIPALES,
+              cible_pr=_cible_pr):
     """La raison si la ligne pousse ou fusionne vers une branche principale, sinon None."""
-    jetons = _recoupe(P._jetons(cmd))
+    jetons = P._jetons(cmd)
     liees = _boucles(jetons, cmd)
-    cwd, prises, i = base, {}, 0
+    # Une fusion par l'API, ou une branche principale déplacée à la main.
+    fusion = re.compile(P.FUSION_API.pattern + r"|git/refs/heads/(?:%s)(?![\w./-])"
+                        % "|".join(re.escape(b) for b in sorted(principales)))
+    cwd, prises, i, lues = base, {}, 0, 0
     while i < len(jetons):
         t = jetons[i]
         if t.lower() in CD and i + 1 < len(jetons) and not jetons[i + 1].startswith("-"):
@@ -275,17 +326,25 @@ def a_envoyer(cmd, base, courante=_courante, amont=_amont, principales=PRINCIPAL
                 if not ({"--abort", "--quit"} & set(args)):
                     cle = os.path.normcase(dossier)
                     recoit = prises[cle] if cle in prises else courante(dossier)
-                    if recoit in principales:
+                    if recoit in principales and not _rattrapage(args, recoit):
                         return "`git merge` vers `%s`, la branche principale" % recoit
         elif prog == "gh":
-            mots = jetons[tete + 1:fin]
-            if mots[:2] == ["pr", "merge"]:
-                return "`gh pr merge` fusionne une demande de fusion"
+            mots, depot = P._sans_depot(jetons[tete + 1:fin])
+            if mots[:2] == ["pr", "merge"] and not ({"--help", "-h"} & set(mots)):
+                for jeu in _deplie(mots[2:], liees):
+                    lues += 1
+                    vise = ("?" if lues > LECTURES_GITHUB or CIBLE_BOUGE.search(cmd) else
+                            _fusion_principale(jeu, depot, cwd, cible_pr,
+                                               prises.get(os.path.normcase(cwd)), principales))
+                    if vise == "?":
+                        return "`gh pr merge` dont la branche qui reçoit ne se lit pas"
+                    if vise is not None:
+                        return "`gh pr merge` vers `%s`, la branche principale" % vise
             reste = " ".join(mots)
-            if mots[:1] == ["api"] and FUSION_API.search(reste) and P.ECRIT_GITHUB.search(" " + reste + " "):
+            if mots[:1] == ["api"] and fusion.search(reste) and P.ECRIT_GITHUB.search(" " + reste + " "):
                 return "`gh api` demande une fusion sur GitHub"
         i = fin + 1 if fin < len(jetons) else fin
-    if "api.github.com" in cmd and FUSION_API.search(cmd) and P.ECRIT_GITHUB.search(" " + cmd + " "):
+    if "api.github.com" in cmd and fusion.search(cmd) and P.ECRIT_GITHUB.search(" " + cmd + " "):
         return "l'API GitHub demande une fusion"
     return None
 
@@ -301,6 +360,12 @@ def _libres(depart):
     return set(r[1])
 
 
+def _declarees(depart):
+    """Les branches de Production que le projet déclare, en plus des noms usuels."""
+    r = P.reglage(depart)
+    return set(r[1]) if r is not None else set()
+
+
 def juge(d):
     """La raison de demander le clic (`str`), ou None pour laisser la commande à ses réglages."""
     if not isinstance(d, dict) or d.get("tool_name") not in ("Bash", "PowerShell"):
@@ -312,13 +377,13 @@ def juge(d):
     if d.get("tool_name") == "PowerShell":
         cmd = cmd.replace("\\", "/")
     base = d.get("cwd") or os.environ.get("CLAUDE_PROJECT_DIR") or os.getcwd()
-    raison = a_envoyer(cmd, base, principales=PRINCIPALES - _libres(
-        os.environ.get("CLAUDE_PROJECT_DIR") or base))
+    depart = os.environ.get("CLAUDE_PROJECT_DIR") or base
+    raison = a_envoyer(cmd, base, principales=(PRINCIPALES | _declarees(depart)) - _libres(depart))
     if raison is None:
         return None
-    return ("envoi : %s. Décision du 01/12/2026 : l'agent commite et pousse ses branches "
-            "de travail librement ; ce qui touche la branche principale (push ou merge) "
-            "attend le clic de l'humain." % raison)
+    return ("envoi : %s. Décision du 17/12/2026 : l'agent commite, pousse et fusionne librement "
+            "sur ses branches de travail ; ce qui entre dans la branche de développement "
+            "principale ou dans la Production attend le clic de l'humain." % raison)
 
 
 def main(entree):

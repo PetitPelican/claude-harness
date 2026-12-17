@@ -200,6 +200,38 @@ class Vercel(Base):
         self.assertEqual(json.loads(out.getvalue())["hookSpecificOutput"]["permissionDecision"], "deny")
 
 
+class Lignes(unittest.TestCase):
+    """17/12/2026 : la deuxième ligne d'une commande échappait au garde."""
+
+    def test_chaque_ligne_est_jugee(self):
+        import production
+        for cmd in ("git status\ngit push origin main", "git fetch\ngh pr merge 3",
+                    "vercel ls\nvercel --prod", "echo l'été\ngit push origin main"):
+            self.assertIsNotNone(production.pousse_vers_la_production(cmd, "/p", {"main"}, {"vercel"}), cmd)
+        for cmd in ("git status\ngit push origin feat", 'git commit -m "a\ngit push origin main"',
+                    "vercel ls\nvercel inspect x"):
+            self.assertIsNone(production.pousse_vers_la_production(cmd, "/p", {"main"}, {"vercel"}), cmd)
+
+    def test_les_signes_colles_et_les_commandes_imbriquees(self):
+        import envoi
+        import production
+        feat = (lambda d: "feat")
+        for cmd in ("git log $(cat n); git push origin main", "echo l'essai;git push origin main",
+                    "(git push origin main)", "echo `git push origin main`", 'x="$(git push origin main 2>&1)"',
+                    "bash -lc 'git push origin main'", "gh pr -R o/r merge 36", "gh -R o/r pr merge 36",
+                    "gh api -X PUT repos/o/r/pulls/3/merge", "gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=x",
+                    "gh api graphql -f query='mutation{mergePullRequest(input:{})}'",
+                    "gh api graphql -f query='mutation{updateRef(input:{})}'"):
+            self.assertIsNotNone(production.pousse_vers_la_production(cmd, "/p", {"main"}), cmd)
+            self.assertIsNotNone(envoi.a_envoyer(cmd, "/p", feat, feat, cible_pr=lambda *a: "main"), cmd)
+        for cmd in ("git log $(cat n); git push origin feat 2>&1", "gh -R o/r pr view 36",
+                    "gh api repos/o/r/pulls/3", "gh api graphql -f query='{viewer{login}}'",
+                    "git commit -m 'git push origin main'",
+                    "git commit -m \"$(cat <<'X'\nrefuse git push origin main\nX\n)\""):
+            self.assertIsNone(production.pousse_vers_la_production(cmd, "/p", {"main"}), cmd)
+            self.assertIsNone(envoi.a_envoyer(cmd, "/p", feat, feat, cible_pr=lambda *a: "main"), cmd)
+
+
 class SansReglage(Base):
     def test_rien_n_est_ferme_sans_reglage(self):
         """TÉMOIN de tout le reste : une équipe sans agent OPS ne ferme rien."""
