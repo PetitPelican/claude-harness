@@ -438,14 +438,132 @@ def ecart(avant, apres):
     return "\n".join(l)
 
 
-def ligne_parcours(md):
-    """L'étape en cours d'un parcours guidé (le pilote Power BI, 0.20.8), en une ligne.
+_PARCOURS = re.compile(r"^(#{1,6})\s*parcours\b\s*[—–:-]?\s*(.*?)\s*#*\s*$", re.I)
+_TITRE_MD = re.compile(r"^(#{1,6})\s")
+_ETAPE = re.compile(r"^\s*[-*]\s*\[( |x|X|>|~)\]\s+(.+?)\s*$")
+_SORTIE = re.compile(r"\s+[—–-]\s+sortie\s*:\s*", re.I)
 
-    Le parcours tient sa page dans la mémoire de travail de l'agent, `parcours.md`,
-    en-tête `parcours:`, `etape:`, `sortie:`, `maj:`. Sans page, rien : un projet
-    sans parcours ne voit pas de ligne vide. La récitation de l'étape à chaque
-    briefing garde le but devant l'agent sur une longue tâche (Manus, todo.md ;
-    Anthropic, « effective harnesses for long-running agents »)."""
+
+def parcours_todo(texte):
+    """LA TODO EST UN PARCOURS (0.20.12). Sa section `## Parcours — <chantier>`
+    range le chantier en cours en étapes, chacune une tâche `- [ ]`, sa sortie
+    après « — sortie : ». L'étape en cours est la première marquée `[>]` ou `[~]`,
+    sinon la première à faire. Rend `(nom, i, n, étape, sortie)` — `i` None quand
+    tout est coché —, ou None sans section ou sans étape."""
+    niv = None
+    nom = ""
+    etapes = []
+    for l in _lignes(texte or ""):
+        if niv is None:
+            m = _PARCOURS.match(l)
+            if m:
+                niv, nom = len(m.group(1)), m.group(2)
+            continue
+        t = _TITRE_MD.match(l)
+        if t and len(t.group(1)) <= niv:
+            break
+        m = _ETAPE.match(l)
+        if m:
+            etapes.append((m.group(1), m.group(2)))
+    if not etapes:
+        return None
+    n = len(etapes)
+    i = next((k for k, (c, _) in enumerate(etapes) if c in (">", "~")), None)
+    if i is None:
+        i = next((k for k, (c, _) in enumerate(etapes) if c == " "), None)
+    if i is None:
+        return (nom, None, n, None, None)
+    lib = re.sub(r"^\d+[.)]\s*", "", etapes[i][1].replace("**", "")).strip()
+    morceaux = _SORTIE.split(lib, 1)
+    return (nom, i + 1, n, morceaux[0].strip(), morceaux[1].strip() if len(morceaux) > 1 else None)
+
+
+def ligne_parcours(md, r=None):
+    """L'étape en cours du parcours de l'agent, en une ligne, récitée à chaque briefing :
+    elle garde le but devant l'agent sur une longue tâche (Manus, todo.md ;
+    Anthropic, « effective harnesses for long-running agents »).
+
+    D'abord la section « Parcours » de la todo (0.20.12) ; à défaut l'ancienne page
+    `parcours.md` du pilote Power BI (0.20.8), en-tête `parcours:`, `etape:`,
+    `sortie:`, `maj:`. Sans l'une ni l'autre, la ligne demande d'écrire le
+    chantier en cours — seulement s'il y a une todo."""
+    todo = os.path.join(md, "todo.md")
+    p = parcours_todo(lis(todo))
+    if p is not None:
+        nom, i, n, etape, sortie = p
+        nom = nom or "todo"
+        if i is None:
+            return ("parcours: %s · fini (%d/%d) — ferme la section « Parcours » de la todo, "
+                    "ou ouvre le chantier suivant" % (nom, n, n))
+        l = "parcours: %s · étape %d/%d %s" % (nom, i, n, etape)
+        if sortie:
+            l += " — sortie : %s" % sortie
+        try:
+            j = int((time.time() - os.path.getmtime(todo)) // 86400)
+        except OSError:
+            j = 0
+        if j > 7:
+            l += " (todo non revue depuis %d j)" % j
+        return l
+    l = _ligne_page_parcours(md)
+    if l is None and os.path.isfile(todo):
+        l = ("parcours: aucun — écris le chantier en cours, étape par étape, en tête de %s "
+             "(section « ## Parcours — <chantier> », une tâche par étape, « — sortie : » "
+             "pour son critère ; savoir-faire `parcours`)"
+             % socle.chemin_affiche(r if r is not None else md, todo))
+    return l
+
+
+def todo_en_retard(md, r):
+    """UNE TODO QUI N'EST PAS TENUE (17/12/2026, demande de l'humain : « certaines todo
+    ne sont pas tenues à jour par les agents »). Compte les commits arrivés après la
+    dernière écriture de la todo, dans le dépôt de l'agent (limité à son dossier)
+    et dans ses copies de code (`code*/`) ; un commit qui porte la todo elle-même ne
+    compte pas, ni ceux de la demi-heure qui suit son écriture. Fail-open : sans
+    git, ou au moindre accroc, rien."""
+    import subprocess
+    todo = os.path.join(md, "todo.md")
+    try:
+        t0 = os.path.getmtime(todo)
+    except OSError:
+        return None
+    depots = [(r, r)]
+    try:
+        depots += [(os.path.join(r, d), None) for d in sorted(os.listdir(r))
+                   if d.startswith("code") and os.path.exists(os.path.join(r, d, ".git"))]
+    except OSError:
+        pass
+    n = 0
+    vus = set()
+    for d, limite in depots:
+        cmd = ["git", "-C", d, "log", "-200", "--format=%x01%H %ct", "--name-only"]
+        if limite is not None:
+            cmd += ["--", "."]
+        try:
+            o = subprocess.run(cmd, capture_output=True, timeout=5)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if o.returncode != 0:
+            continue
+        for bloc in o.stdout.decode("utf-8", "replace").split("\x01")[1:]:
+            tete, _, fichiers = bloc.partition("\n")
+            h, _, ct = tete.partition(" ")
+            if h in vus or not ct.strip().isdigit():
+                continue
+            vus.add(h)
+            if int(ct) <= t0 + 1800:
+                continue
+            if any(os.path.basename(f.strip()) == "todo.md" for f in fichiers.split("\n") if f.strip()):
+                continue
+            n += 1
+    if not n:
+        return None
+    j = int((time.time() - t0) // 86400)
+    return ("todo en retard : %d commit(s) depuis sa dernière écriture, il y a %d j — avant tout, "
+            "relis-les, coche ce qui est fait et remets l'étape du parcours" % (n, j))
+
+
+def _ligne_page_parcours(md):
     t = lis(os.path.join(md, "parcours.md"))
     m = re.match(r"\A\s*---\s*\n(.*?)\n---\s*(\n|\Z)", t, re.S) if t else None
     if m is None:
@@ -928,9 +1046,12 @@ def compose(r, projet, session):
     l.append("état   : %s%s · santé %s · jalon : %s" % (
         frais, (" (%d j)" % j) if j is not None else "",
         champ(e, "sante") or "—", champ(e, "jalon") or "—"))
-    lp = ligne_parcours(md)
+    lp = ligne_parcours(md, r)
     if lp is not None:
         l.append(lp)
+    lr = todo_en_retard(md, r)
+    if lr is not None:
+        l.append(lr)
 
     texte_todo = lis(os.path.join(md, "todo.md"))
     att = attentes(texte_todo, avec_qui=True)

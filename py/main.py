@@ -63,6 +63,7 @@ TABLE = {
     "memoire":       ("memoire", "main", "args"),
     "resolution":    ("memoire", "resolution_json", "code"),
     "todo-blocs":    ("attente", "todo_blocs", "code"),
+    "parcours":      ("parcours", "main", "code"),
     "curateur":      ("curateur", "main", "code"),
     "relecture":     ("relecture", "main", "args"),
     "diagnostic":    ("diagnostic", "main", "args"),
@@ -169,6 +170,8 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
   diagnostic   ce que je trouve, ce que je ne trouve pas, et par quel shell
   carnet-essai un banc du carnet, pour les contrôles
   todo-blocs   les blocs du todo tels que la fin de tour les lit (JSON)
+  parcours     [range [TODO] [--go]] — l'étape en cours du parcours de la todo ; `range` sort
+               les tâches faites et un parcours fini vers todo-fait.md (à blanc par défaut)
 """
 
 

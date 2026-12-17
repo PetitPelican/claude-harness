@@ -77,7 +77,7 @@ class Aligne(Atelier):
     def test_go_aligne_le_depot_et_garde_une_copie(self):
         code, _ = self.lance("--go")
         self.assertEqual(code, 0)
-        self.assertEqual(self.versions(), {"user": "0.1.0", "OPS": "0.2.0", "PO": "0.2.0",
+        self.assertEqual(self.versions(), {"user": "0.2.0", "OPS": "0.2.0", "PO": "0.2.0",
                                            "QA": "0.2.0", "Seul": "0.1.0"})
         with open(self.reg, encoding="utf-8") as h:
             po = json.load(h)["plugins"]["harnais@atelier"][2]
@@ -88,11 +88,13 @@ class Aligne(Atelier):
         self.lance(os.path.join(self.equipe, "agents", "PO"), "--go")
         self.assertEqual(self.versions()["PO"], "0.2.0")
         self.assertEqual(self.versions()["QA"], "0.1.0")
+        self.assertEqual(self.versions()["user"], "0.1.0")      # dossiers nommés : elle ne bouge pas
 
     def test_code_absent_du_cache(self):
         os.rmdir(self.neuf)
         code, sortie = self.lance("--go")
         self.assertIn("pas en cache", sortie)
+        self.assertEqual(self.versions()["user"], "0.1.0")
         self.assertEqual(self.versions()["PO"], "0.1.0")
 
     def test_dossier_sans_inscription(self):

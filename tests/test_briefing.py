@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "py"))
@@ -309,7 +310,7 @@ class Equipe(unittest.TestCase):
     def test_le_parcours_en_une_ligne(self):
         """0.20.8 : l'étape en cours d'un parcours guidé, récitée à chaque briefing."""
         b = self.compose(self.po)[2]
-        self.assertNotIn("parcours:", b, "TÉMOIN : sans page, pas de ligne")
+        self.assertIn("parcours: aucun", b, "TÉMOIN : sans page ni section, la ligne la demande")
         p = os.path.join(self.po, "parcours.md")
         auj = datetime.date.today().strftime("%Y-%m-%d")
         _ecrire(p, "---\nparcours: Power BI de A à Z\netape: 3/8 Mesures\n"
@@ -321,11 +322,102 @@ class Equipe(unittest.TestCase):
         _ecrire(p, "---\nparcours: Power BI de A à Z\netape: 3/8 Mesures\nmaj: %s\n---\n" % vieux)
         self.assertIn("étape 3/8 Mesures (page non revue depuis 12 j)", self.compose(self.po)[2])
         _ecrire(p, "---\netape: 3/8\n---\n")
-        self.assertNotIn("parcours:", self.compose(self.po)[2], "sans nom de parcours, rien")
+        self.assertIn("parcours: aucun", self.compose(self.po)[2], "une page sans nom ne compte pas")
         # La page fait partie des fichiers surveillés : la changer rebriefe.
         r = self.compose(self.po)[0]
         os.utime(p, (2_000_000_000, 2_000_000_000))
         self.assertTrue(briefing.a_change(r, self.x, 1_999_999_999))
+
+    def test_la_todo_porte_le_parcours(self):
+        """0.20.12 : la todo devient un parcours — sa section « Parcours » donne l'étape
+        en cours, récitée à chaque briefing ; elle passe avant l'ancienne page."""
+        todo = os.path.join(self.po, "todo.md")
+        b = self.compose(self.po)[2]
+        self.assertIn("parcours: aucun — écris le chantier en cours, étape par étape, en tête de ", b)
+        _ecrire(todo, "# Ce qui attend\n\n## Parcours — Rapport des ventes\n\n"
+                      "- [x] 1. Besoin — sortie : le oui de l'humain\n"
+                      "- [>] 2. **Inventaire** — sortie : chaque source nommée\n"
+                      "- [ ] 3. Modèle\n\n## Plus tard\n\n- [ ] Autre chose\n")
+        _ecrire(os.path.join(self.po, "parcours.md"), "---\nparcours: Ancien\netape: 1/2 X\n---\n")
+        b = self.compose(self.po)[2]
+        self.assertIn("\nparcours: Rapport des ventes · étape 2/3 Inventaire — sortie : chaque source nommée\n", b)
+        self.assertNotIn("Ancien", b, "la section de la todo passe avant l'ancienne page")
+        self.assertNotIn("parcours: aucun", b)
+
+    def test_l_etape_en_cours_et_le_parcours_fini(self):
+        lp = briefing.parcours_todo
+        # Sans étape marquée en cours, la première à faire ; une tâche hors section ne compte pas.
+        t = "- [ ] Hors section\n## Parcours : Site\n- [x] Maquette\n- [ ] Pages — sortie : 5 pages en ligne\n"
+        self.assertEqual(lp(t), ("Site", 2, 2, "Pages", "5 pages en ligne"))
+        # Le parcours s'arrête au titre suivant de même niveau ou plus haut ; un sous-titre n'arrête rien.
+        t = "## Parcours\n### Lot A\n- [x] Un\n### Lot B\n- [~] Deux\n## Ailleurs\n- [ ] Trois\n"
+        self.assertEqual(lp(t), ("", 2, 2, "Deux", None))
+        # Fini : toutes les étapes cochées.
+        self.assertEqual(lp("## Parcours — X\n- [x] Un\n- [X] Deux\n"), ("X", None, 2, None, None))
+        # Pas de section, ou une section sans étape : rien.
+        self.assertIsNone(lp("# Todo\n- [ ] Une tâche\n"))
+        self.assertIsNone(lp("## Parcours — vide\nrien\n"))
+        # « Parcours » doit être le titre, pas un mot du titre.
+        self.assertIsNone(lp("## Les parcours d'avant\n- [ ] Un\n"))
+        todo = os.path.join(self.po, "todo.md")
+        _ecrire(todo, "## Parcours — X\n- [x] Un\n- [x] Deux\n")
+        self.assertIn("parcours: X · fini (2/2) — ferme la section", self.compose(self.po)[2])
+        # Une todo restée sans écriture depuis plus d'une semaine le dit.
+        _ecrire(todo, "## Parcours — X\n- [ ] Un\n")
+        vieux = time.time() - 10 * 86400
+        os.utime(todo, (vieux, vieux))
+        self.assertIn("parcours: X · étape 1/1 Un (todo non revue depuis 10 j)", self.compose(self.po)[2])
+        # Sans todo, rien : pas de mémoire de travail, pas de parcours à demander.
+        os.remove(todo)
+        self.assertNotIn("parcours:", self.compose(self.po)[2])
+
+    def test_la_todo_en_retard_sur_le_code(self):
+        """Une todo qui n'est pas tenue : des commits sont arrivés après sa dernière
+        écriture. Le briefing le dit et demande de la rattraper avant tout."""
+        import re
+        code = os.path.join(self.po, "code")       # sa copie du code, un dépôt à part
+        env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
+                   GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+
+        def commit(depot, *fichiers):
+            for f in fichiers:
+                with open(os.path.join(depot, f), "a", encoding="utf-8") as h:
+                    h.write("x\n")
+            subprocess.run(["git", "add", "--"] + list(fichiers), cwd=depot, check=True, capture_output=True, env=env)
+            subprocess.run(["git", "commit", "-q", "-m", "c"], cwd=depot, check=True, capture_output=True, env=env)
+
+        def retard():
+            m = re.search(r"todo en retard : (\d+) commit\(s\)", self.compose(self.po)[2])
+            return int(m.group(1)) if m else 0
+
+        todo = os.path.join(self.po, "todo.md")
+        _ecrire(todo, "## Parcours — X\n- [ ] Un\n")
+        self.assertEqual(retard(), 0, "TÉMOIN : rien n'est arrivé après la todo")
+        vieux = time.time() - 3 * 86400
+        os.utime(todo, (vieux, vieux))
+        k = retard()                                  # le banc a déjà commité dans la copie
+        commit(code, "f0")
+        commit(code, "f1")
+        self.assertEqual(retard(), k + 2)
+        # Deux copies du même dépôt de code (un arbre de travail de plus) : un commit compte une fois.
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "b2", os.path.join(self.po, "code-2")],
+                       cwd=code, check=True, capture_output=True, env=env)
+        self.assertEqual(retard(), k + 2, "un commit vu par deux copies compte une fois")
+        self.assertIn("todo en retard : %d commit(s) depuis sa dernière écriture, il y a 3 j — avant tout, "
+                      "relis-les, coche ce qui est fait et remets l'étape du parcours" % (k + 2),
+                      self.compose(self.po)[2])
+        # Le dépôt de l'équipe : seul le dossier de l'agent compte, et un commit qui
+        # porte la todo l'a tenue.
+        commit(self.x, os.path.join("agents", "OPS", "state.md"))
+        self.assertEqual(retard(), k + 2, "le commit d'un autre agent ne compte pas")
+        commit(self.x, os.path.join("agents", "PO", "state.md"))
+        self.assertEqual(retard(), k + 3)
+        commit(self.x, os.path.join("agents", "PO", "state.md"), os.path.join("agents", "PO", "todo.md"))
+        os.utime(todo, (vieux, vieux))
+        self.assertEqual(retard(), k + 3, "un commit qui porte la todo ne compte pas")
+        # Écrite après les commits : plus de retard.
+        os.utime(todo, None)
+        self.assertEqual(retard(), 0)
 
     def _sert(self, evenement):
         import io

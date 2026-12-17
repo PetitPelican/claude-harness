@@ -18,6 +18,12 @@ cette version est bien en cache sur la machine. À blanc par défaut ; `--go`
     harnais aligne                 tout le registre, à blanc
     harnais aligne agents/PO --go  ces dossiers seulement, et écrire
 
+L'inscription de portée « user » suit aussi, sur la plus récente des projets :
+elle sert tout dossier qui déclare le paquet sans y être inscrit, et aucune mise
+à jour `--scope project` ne la touche. Oubliée le 14 puis le 17/12/2026, elle
+servait la 0.19.27 pendant que le parc passait en 0.20.9. Jamais quand des
+dossiers sont nommés.
+
 À faire agents arrêtés : un agent prend la version à son message suivant.
 `HARNAIS_INSCRIPTIONS` impose le registre (essais).
 """
@@ -85,6 +91,17 @@ def plan(entrees, cibles=None, depot_de=depot):
                                modele.get("installPath")))
                 continue
             a_faire.append((e, modele))
+    if voulus is None and projets:
+        modele = max(projets, key=lambda e: _cle(e.get("version")))
+        for e in entrees:
+            if not isinstance(e, dict) or e.get("scope") != "user" \
+                    or _cle(e.get("version")) >= _cle(modele.get("version")):
+                continue
+            if not os.path.isdir(modele.get("installPath") or ""):
+                dits.append("portée user : %s, mais le code de la %s n'est pas en cache (%s) — non alignée"
+                            % (e.get("version"), modele.get("version"), modele.get("installPath")))
+                continue
+            a_faire.append((e, modele))
     if voulus is not None:
         connus = {_canon(e["projectPath"]) for e in projets}
         for c in sorted(voulus - connus):
@@ -106,7 +123,8 @@ def main(args):
         return 1
     a_faire, dits = plan(entrees, cibles)
     for e, m in a_faire:
-        print("%-60s %s -> %s" % (e["projectPath"], e.get("version"), m.get("version")))
+        print("%-60s %s -> %s" % (e.get("projectPath") or "(portée user : tout dossier non inscrit)",
+                                  e.get("version"), m.get("version")))
     for d in dits:
         print("⚠ " + d)
     if not a_faire:

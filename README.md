@@ -19,7 +19,7 @@ de mise à jour. Pour comprendre ce qu'il fait et pourquoi, lire
 | `hooks/hooks.json` | les dix-sept déclencheurs — briefing d'entrée (deux), garde de commit, garde de la Production, verrou des consignes, garde du coffre et son témoin, garde des sous-agents, garde de l'ouverture de session, garde des questions, garde des envois, journal, compteur d'usage de la mémoire (deux), la note d'un refus du mode auto, la fin de tour qui porte les dix-sept gardes, et celle des tâches Notion (éteinte sauf réglage). Chacun lance le lanceur, rien d'autre |
 | `bin/harnais` | le lanceur, un script `sh` : il cherche un vrai Python, lance `py/main.py`, et **dit** quand il n'en trouve pas |
 | `py/` | le programme : du Python (3.9 au moins), bibliothèque standard seule, rien à compiler ni à installer d'autre que Python lui-même |
-| `skills/` | les compétences : `agentic-adopte`, `agentic-agents`, `agentic-team`, `agentic-clean`, `agentic-init`, `project-init`, `publish-docs`, `caveman`, `powerbi-pilote` |
+| `skills/` | les compétences : `agentic-adopte`, `agentic-agents`, `agentic-team`, `agentic-clean`, `agentic-init`, `project-init`, `publish-docs`, `caveman`, `powerbi-pilote`, `parcours` |
 | `rechutes.md` | la liste de contrôle rejouée **avant d'affirmer**. C'est une **amorce** : dès que l'agent écrit la sienne, elle vit dans les données et celle-ci n'est plus lue |
 | `criteres-*.md` | les critères des deux juges — livrés avec le paquet, pour que l'agent jugé ne puisse pas les changer sans laisser de trace |
 
@@ -227,7 +227,10 @@ de confirmation que personne ne voyait. Chez un agent qui porte
 `HARNAIS_GUICHET=<agent>` dans son `env`, une fenêtre qui attend quelqu'un — une
 confirmation, une question aux boutons, une saisie demandée par un serveur MCP —
 donne aussitôt un tour à l'agent nommé, par l'outil des sessions : qui attend,
-quoi, depuis quand. Rien sans la variable ; rien pour la fin de tour ordinaire ;
+quel genre de fenêtre, pour quel outil, depuis quand. Le message se dit
+automatique et ne cite ni la commande, ni la question : il arrive au guichet
+comme tapé par l'humain, et le texte d'un autre agent n'a pas à prendre cette
+voix (0.20.11). Rien sans la variable ; rien pour la fin de tour ordinaire ;
 une fois par fenêtre ; jamais de réveil : un guichet qui dort ne reçoit rien.
 
 ## Ce qu'un agent refait d'une session à l'autre (0.20.6)
@@ -362,10 +365,46 @@ seulement ; un rapport au format d'avant est nommé comme tel.
 Le savoir-faire `powerbi-pilote` (« Power BI de A à Z ») mène un rapport de bout
 en bout en huit étapes — besoin, inventaire, modèle, mesures, plan des pages, pages
 et visuels, contrôle, remise — une à la fois, chacune avec son critère de sortie
-vérifiable ; l'humain valide le besoin, le plan des pages et la remise. Il tient
-une page `parcours.md` dans la mémoire de travail de l'agent, dont le briefing
-récite l'étape en cours en une ligne. Repris et resserré de
+vérifiable ; l'humain valide le besoin, le plan des pages et la remise. Ses huit
+étapes forment la section « Parcours » de la todo, dont le briefing récite l'étape
+en cours en une ligne (0.20.12). Repris et resserré de
 `microsoft/skills-for-fabric` (MIT).
+
+## La todo devient un parcours (0.20.12)
+
+Mesuré sur 41 todo d'un poste le 17/12/2026 : deux tâches cochées gardées pour une
+ouverte, jusqu'à 109 ouvertes à la fois chez un agent, des todo de 150 Ko, une
+« tâche » de 6 540 caractères, et des todo qu'aucun commit ne suivait plus. La
+todo était devenue un journal ; ce qui restait à faire s'y noyait.
+
+La todo porte désormais, en tête, le chantier en cours :
+
+```
+## Parcours — <le chantier>
+
+- [x] 1. Besoin — sortie : les champs validés par l'humain
+- [>] 2. Extraction — sortie : le test d'extraction vert sur un jour réel
+- [ ] 3. Chargement — sortie : le contrôle de volume à zéro écart
+```
+
+Une tâche par étape, « — sortie : » pour le critère qui la ferme, une seule étape
+`[>]` en cours. Le briefing la récite à chaque ouverture et après chaque écriture
+de la todo : `parcours: <chantier> · étape 2/3 Extraction — sortie : …`. Une todo
+sans parcours le dit (`parcours: aucun`) ; une todo que des commits ont dépassée
+de plus d'une demi-heure aussi (`todo en retard : N commit(s)`), commits de la
+copie du code compris, ceux d'un autre agent exclus.
+
+    harnais parcours                l'étape en cours, à la demande
+    harnais parcours range          à blanc : ce qui sortirait de la todo
+    harnais parcours range --go     le sortir vers todo-fait.md, à côté
+
+Sortent : les tâches cochées hors du parcours, et le parcours entier une fois
+fini. Restent : les étapes d'un parcours en cours, et une tâche que la fin de tour
+suit (`?constat`, repère `cible`). Rien n'est effacé : tout part mot pour mot sous
+un titre daté, et l'archive n'est jamais écrasée. Une tâche de plus de mille
+caractères est signalée, pour être résumée. Le savoir-faire `parcours` donne la
+forme et le rattrapage d'une todo qui n'est plus tenue. L'ancienne page
+`parcours.md` reste lue quand la todo n'a pas de section.
 
 ## Un projet peut mettre en ligne sans le oui de l'humain
 
@@ -544,7 +583,10 @@ lancement :
 
     claude plugin update harnais@atelier --scope project
 
-Un agent prend la version **à son prochain démarrage**, et seulement alors.
+Un agent prend la version **au plus tard à son prochain démarrage**. Une session
+ouverte peut en changer avant (vu le 17/12/2026, déclencheur inconnu) : seule une
+relance le garantit, et `harnais versions` dit la version notée à la dernière
+ouverture de chaque agent.
 
 **Une équipe « un dossier par agent »** (`agents/OPS`, `agents/PO`…, un seul
 dépôt) : la commande ne met à jour que le premier dossier ; pour les suivants
@@ -554,8 +596,9 @@ de l'outil, pas du paquet. Après la mise à jour du premier, agents arrêtés :
     harnais aligne          ce qui serait aligné, sans rien écrire
     harnais aligne --go     aligne, après une copie du registre
 
-Seules les inscriptions qui partagent leur dépôt avec une plus récente sont
-touchées, et seulement si le code de celle-ci est en cache.
+L'inscription de portée `user`, qui sert tout dossier non inscrit et qu'aucune
+mise à jour de projet ne touche, suit la plus récente. Sinon, seules les
+inscriptions qui partagent leur dépôt avec une plus récente sont touchées, et seulement si le code de celle-ci est en cache.
 
 ## Les deux variables qui décident de tout
 

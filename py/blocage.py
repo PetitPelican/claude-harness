@@ -11,10 +11,17 @@ CE QU'IL FAIT. Claude Code lève l'événement `Notification` quand une fenêtre
 attend quelqu'un : `permission_prompt` (une confirmation, celle d'un hook `ask`
 comprise : mesuré le 14/12, l'événement part à l'ouverture de la fenêtre) et
 `elicitation_dialog` (un serveur MCP qui demande une saisie). Une question aux
-boutons (`AskUserQuestion`) lève aussi `permission_prompt` (mesuré le 14/12) :
-sur le compte pro, l'humain ne la voit pas, le guichet la reçoit en clair. Chez un agent qui
+boutons (`AskUserQuestion`) lève aussi `permission_prompt` (mesuré le 14/12). Chez un agent qui
 porte `HARNAIS_GUICHET=<agent>`, il donne un tour à cet agent-là, par
 `agents dis`, avec une ligne : qui attend, quoi, depuis quand.
+
+CE QUE LE MESSAGE NE CITE JAMAIS (17/12/2026). `agents dis` tape dans le panneau
+du guichet : la ligne y arrive avec l'origine « human », comme si l'humain
+l'avait écrite. Elle citait 160 caractères de la commande ou de la question d'un
+autre agent — du texte venu d'ailleurs, reçu avec la voix de l'humain. Elle ne
+porte plus que ce que le paquet écrit lui-même : sa signature, le nom de
+l'agent, le genre d'attente, le nom de l'outil, l'heure. Ni commande, ni
+question, ni chemin, ni message de la fenêtre.
 
 CE QU'IL NE FAIT PAS :
   · `idle_prompt` (la fin de tour ordinaire, après 60 s) n'est pas un blocage ;
@@ -30,11 +37,13 @@ FAIL-OPEN : une panne se tait. Ce hook n'a rien à garder, il prévient.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import time
 
 TYPES = ("permission_prompt", "elicitation_dialog")
+SIGNATURE = "Message automatique du paquet harnais, pas de l'humain."
 QUEUE = 262144                  # on ne relit que la fin de la conversation
 DEJA_MAX = 200
 
@@ -44,7 +53,9 @@ def _agents_bin():
 
 
 def _en_attente(transcript):
-    """(id, texte) du dernier appel d'outil de la conversation, ou (None, None)."""
+    """(id, nom) du dernier appel d'outil de la conversation, ou (None, None).
+
+    Le nom seulement : ni la commande, ni la question, ni le chemin."""
     try:
         with open(transcript, "rb") as f:
             f.seek(0, 2)
@@ -63,20 +74,18 @@ def _en_attente(transcript):
             continue
         for x in reversed(c):
             if isinstance(x, dict) and x.get("type") == "tool_use":
-                ti = x.get("input") if isinstance(x.get("input"), dict) else {}
-                if x.get("name") == "AskUserQuestion":
-                    qs = ti.get("questions") if isinstance(ti.get("questions"), list) else []
-                    q = " / ".join(str(q.get("question") or "") for q in qs if isinstance(q, dict))
-                    return x.get("id"), "question aux boutons : " + " ".join(q.split())
-                quoi = ti.get("command") or ti.get("file_path") or ti.get("url") or ""
-                texte = "%s %s" % (x.get("name") or "outil", " ".join(str(quoi).split()))
-                return x.get("id"), texte.strip()
+                return x.get("id"), x.get("name")
     return None, None
+
+
+def _mot(x, defaut):
+    """Un nom, jamais une phrase : ce qui n'y ressemble pas est remplacé."""
+    x = str(x or "").strip()
+    return x if re.match(r"^[\w.-]+(?: [\w.-]+){0,3}$", x) and len(x) <= 60 else defaut
 
 
 def eveille(sortie_veille, nom):
     """Vrai si `agents veille` montre `nom` éveillé (●), jamais endormi (○)."""
-    import re
     propre = re.sub(r"\x1b\[[0-9;]*m", "", sortie_veille or "")
     for l in propre.splitlines():
         m = re.match(r"^[\s▸]*([●○])\s(.+?)(?:\s{2,}|~|$)", l)
@@ -122,15 +131,21 @@ def ligne(d, agent, maintenant=None):
     """Le message pour le guichet, ou None si cet événement n'en mérite pas."""
     if not isinstance(d, dict) or d.get("notification_type") not in TYPES:
         return None, None
-    tid, quoi = _en_attente(d.get("transcript_path"))
-    if d.get("notification_type") == "elicitation_dialog" or not quoi:
-        quoi = " ".join(str(d.get("message") or "une saisie").split())
-    if len(quoi) > 160:
-        quoi = quoi[:157] + "…"
+    tid, outil = _en_attente(d.get("transcript_path"))
+    if d.get("notification_type") == "elicitation_dialog":
+        quoi = "une saisie demandée par un serveur MCP"
+    elif outil == "AskUserQuestion":
+        quoi = "une question aux boutons"
+    else:
+        quoi = "une confirmation"
+        outil = _mot(outil, "")
+        if outil:
+            quoi += " pour l'outil " + outil
     heure = time.strftime("%H:%M", time.localtime(maintenant))
     cle = "%s|%s|%s" % (d.get("session_id") or "", tid or "", d.get("notification_type"))
-    texte = ("[blocage] %s attend quelqu'un depuis %s : %s — la fenêtre est sur son "
-             "écran, personne ne la voit. Préviens l'humain." % (agent or "un agent", heure, quoi))
+    texte = ("%s [blocage] %s attend quelqu'un depuis %s : %s — la fenêtre est sur son "
+             "écran. Va la lire là-bas, puis préviens l'humain."
+             % (SIGNATURE, _mot(agent, "un agent"), heure, quoi))
     return texte, cle
 
 
