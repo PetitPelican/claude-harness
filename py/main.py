@@ -80,6 +80,7 @@ TABLE = {
     "outils":        ("outils", "main", "code"),
     "repetitions":   ("repetitions", "main", "code"),
     "ecart":         ("ecart", "main", "code"),
+    "pbi":           ("pbi", "main", "code"),
     "antigravity-manifeste": ("antigravity", "ecrit", "code"),
 }
 
@@ -116,6 +117,8 @@ POSER LE HARNAIS SUR UN PROJET — le seul geste à connaître pour démarrer :
                outil rangé — la forme seulement, jamais le contenu · `--tous` (0.20.6)
   ecart        AVANT.png APRES.png — ce qui change entre deux captures, dit en texte ;
                seules les zones qui changent sont écrites en petites images (0.20.7)
+  pbi          carte | cherche | connexion — un rapport Power BI (PBIR) lu en texte : pages,
+               visuels, champs, où sert une mesure ; la connexion retrouvée (0.20.8)
   antigravity-manifeste  le manifeste natif d'Antigravity, tiré de celui de Claude Code
                à blanc par défaut · `--go` (0.20.0)
   version      la version du paquet, et l'état du code qui l'a produite

@@ -306,6 +306,80 @@ class Equipe(unittest.TestCase):
             self.assertIn(os.path.join(self.x, "docs", "decisions.md").replace("\\", "/"), bb)
             self.assertNotIn("retard", b, "TÉMOIN : rien n'a encore avancé")
 
+    def test_le_parcours_en_une_ligne(self):
+        """0.20.8 : l'étape en cours d'un parcours guidé, récitée à chaque briefing."""
+        b = self.compose(self.po)[2]
+        self.assertNotIn("parcours:", b, "TÉMOIN : sans page, pas de ligne")
+        p = os.path.join(self.po, "parcours.md")
+        auj = datetime.date.today().strftime("%Y-%m-%d")
+        _ecrire(p, "---\nparcours: Power BI de A à Z\netape: 3/8 Mesures\n"
+                   "sortie: chaque mesure rend la valeur de référence\nmaj: %s\n---\n\n# Journal\n" % auj)
+        b = self.compose(self.po)[2]
+        self.assertIn("parcours: Power BI de A à Z · étape 3/8 Mesures — sortie : chaque mesure "
+                      "rend la valeur de référence\n", b)
+        vieux = (datetime.date.today() - datetime.timedelta(days=12)).strftime("%Y-%m-%d")
+        _ecrire(p, "---\nparcours: Power BI de A à Z\netape: 3/8 Mesures\nmaj: %s\n---\n" % vieux)
+        self.assertIn("étape 3/8 Mesures (page non revue depuis 12 j)", self.compose(self.po)[2])
+        _ecrire(p, "---\netape: 3/8\n---\n")
+        self.assertNotIn("parcours:", self.compose(self.po)[2], "sans nom de parcours, rien")
+        # La page fait partie des fichiers surveillés : la changer rebriefe.
+        r = self.compose(self.po)[0]
+        os.utime(p, (2_000_000_000, 2_000_000_000))
+        self.assertTrue(briefing.a_change(r, self.x, 1_999_999_999))
+
+    def _sert(self, evenement):
+        import io
+        import json
+        from unittest import mock
+        out = io.StringIO()
+        env = {"CLAUDE_PROJECT_DIR": self.po, "CLAUDE_PLUGIN_DATA": os.path.join(self.x, ".etat")}
+        with mock.patch.dict(os.environ, env), mock.patch("sys.stdout", out), \
+                mock.patch("versions.note", lambda c: None):
+            briefing._main(json.dumps({"hook_event_name": evenement, "session_id": "s", "prompt": "x"}))
+        s = out.getvalue().strip()
+        if not s:
+            return None
+        t = json.loads(s)["hookSpecificOutput"]["additionalContext"]
+        self.assertIsInstance(t, str, "une sortie sans texte doit être le silence")
+        return t
+
+    def _plus_tard(self, p, n):
+        import time
+        t = time.time() + n
+        os.utime(p, (t, t))
+
+    def test_sur_message_seul_l_ecart_est_redit(self):
+        """0.20.8 (voie 1) : le briefing complet à l'ouverture, ensuite l'écart seul."""
+        todo = os.path.join(self.po, "todo.md")
+        _ecrire(todo, "# À faire\n\n- [ ] tâche sans destinataire\n")
+        plein = self._sert("SessionStart")
+        self.assertIn("── Briefing d'entrée", plein)
+        self.assertIn("cap    : un banc", plein)
+        self.assertIsNone(self._sert("UserPromptSubmit"), "TÉMOIN : rien n'a bougé, muet")
+        # L'agent récrit sa mémoire de travail sans rien changer à l'écran : muet.
+        _ecrire(todo, "# À faire\n\n- [ ] tâche sans destinataire\n- [x] faite\n")
+        self._plus_tard(todo, 5)
+        self.assertIsNone(self._sert("UserPromptSubmit"))
+        # Une décision attend l'humain : seule la ligne qui change est redite.
+        _ecrire(todo, "# À faire\n\n- [ ] !haut @user **Je garde la page ? 1 oui / 2 non**\n")
+        self._plus_tard(todo, 10)
+        e = self._sert("UserPromptSubmit")
+        self.assertIn("ce qui a changé depuis le dernier", e)
+        self.assertIn("attente: 1 décision(s) humaine(s)", e)
+        self.assertIn("retiré : attente: aucune tâche", e)
+        self.assertNotIn("cap    :", e, "le reste tient, il n'est pas redit")
+        self.assertLess(len(e), len(plein) / 2)
+        # Une nouvelle ouverture redit tout.
+        self.assertIn("cap    : un banc", self._sert("SessionStart"))
+
+    def test_l_ecart(self):
+        self.assertIsNone(briefing.ecart(["a", "b"], ["a", "b"]))
+        self.assertIsNone(briefing.ecart(["a", ""], ["a"]), "une ligne vide n'est pas un écart")
+        e = briefing.ecart(["a", "b"], ["a", "c"]).split("\n")
+        self.assertEqual(e[1:], ["c", "retiré : b"])
+        self.assertTrue(briefing.ecart(["x" * 200], [])
+                        .endswith("retiré : " + "x" * 79 + "…"))
+
     def test_une_question_au_guichet_n_est_pas_une_decision_humaine(self):
         """14/10 : dans une équipe, OPS, PO et NXT envoient leurs questions à QA."""
         todo = os.path.join(self.po, "todo.md")

@@ -422,12 +422,56 @@ def droits(r):
     return (None, None)
 
 
+def ecart(avant, apres):
+    """Ce qui a changé entre deux briefings, ligne à ligne, ou None s'il n'y a rien.
+    Les lignes nouvelles en entier ; les disparues, nommées par leur début."""
+    va, vp = set(avant), set(apres)
+    plus = [x for x in apres if x not in va and _trim(x)]
+    moins = [x for x in avant if x not in vp and _trim(x)]
+    if not plus and not moins:
+        return None
+    l = ["── Briefing · ce qui a changé depuis le dernier (le reste tient) ──"]
+    l.extend(plus)
+    for x in moins:
+        c = _trim(x)
+        l.append("retiré : %s" % (c if len(c) <= 80 else c[:79] + "…"))
+    return "\n".join(l)
+
+
+def ligne_parcours(md):
+    """L'étape en cours d'un parcours guidé (le pilote Power BI, 0.20.8), en une ligne.
+
+    Le parcours tient sa page dans la mémoire de travail de l'agent, `parcours.md`,
+    en-tête `parcours:`, `etape:`, `sortie:`, `maj:`. Sans page, rien : un projet
+    sans parcours ne voit pas de ligne vide. La récitation de l'étape à chaque
+    briefing garde le but devant l'agent sur une longue tâche (Manus, todo.md ;
+    Anthropic, « effective harnesses for long-running agents »)."""
+    t = lis(os.path.join(md, "parcours.md"))
+    m = re.match(r"\A\s*---\s*\n(.*?)\n---\s*(\n|\Z)", t, re.S) if t else None
+    if m is None:
+        return None
+    e = {}
+    for x in _lignes(m.group(1)):
+        if ":" in x:
+            k, v = x.split(":", 1)
+            e[_trim(k).lower()] = _trim(v)
+    if not e.get("parcours") or not e.get("etape"):
+        return None
+    l = "parcours: %s · étape %s" % (e["parcours"], e["etape"])
+    if e.get("sortie"):
+        l += " — sortie : %s" % e["sortie"]
+    j = jours(e.get("maj") or "")
+    if j is not None and j > 7:
+        l += " (page non revue depuis %d j)" % j
+    return l
+
+
 def a_change(r, projet, depuis, res=None):
     """Un fichier surveillé est-il plus récent que la dernière injection ?
     `.fact/` en fait partie : une architecture mise à jour par un autre agent
     doit rebriefer celui-ci."""
     md = mind_de(r, res)
-    surv = [os.path.join(md, n) for n in MIND_ANCIEN]
+    surv = [os.path.join(md, n) for n in MIND_ANCIEN + ["parcours.md"]]
     surv.append(os.path.join(r, ".claude", "settings.json"))
     surv.append(os.path.join(r, "CLAUDE.md"))
     if projet is not None:
@@ -884,6 +928,9 @@ def compose(r, projet, session):
     l.append("état   : %s%s · santé %s · jalon : %s" % (
         frais, (" (%d j)" % j) if j is not None else "",
         champ(e, "sante") or "—", champ(e, "jalon") or "—"))
+    lp = ligne_parcours(md)
+    if lp is not None:
+        l.append(lp)
 
     texte_todo = lis(os.path.join(md, "todo.md"))
     att = attentes(texte_todo, avec_qui=True)
@@ -1345,6 +1392,22 @@ def _main(entree):
         texte = compose(r, projet, session)
     else:
         texte = avertit_racine(projet)
+    complet = texte
+    # SUR MESSAGE, NE REDIRE QUE L'ÉCART (0.20.8). Mesuré sur 30 jours d'un poste
+    # le 17/12/2026 : 1 912 briefings redits en cours de session, 70 % identiques
+    # au précédent, 90 % à deux lignes près — et la moitié déclenchés par l'agent
+    # lui-même, qui venait d'écrire sa mémoire de travail. Le briefing complet part
+    # à l'ouverture ; ensuite, seules les lignes qui ont changé, et rien du tout
+    # quand rien n'a changé à l'écran.
+    if evenement == "UserPromptSubmit":
+        avant = None
+        try:
+            v = json.loads(lis(etat) or "{}")
+            avant = v.get("lignes") if isinstance(v, dict) else None
+        except ValueError:
+            pass
+        if isinstance(avant, list) and all(isinstance(x, str) for x in avant):
+            texte = ecart(avant, texte.split("\n"))
     try:
         os.makedirs(os.path.dirname(etat), exist_ok=True)
     except OSError:
@@ -1361,10 +1424,15 @@ def _main(entree):
         with open(etat, "w", encoding="utf-8", newline="") as f:
             f.write(socle.json_python({"derniere": maintenant(),
                                        "evenement": evenement,
-                                       "version": version_annoncee()}))
+                                       "version": version_annoncee(),
+                                       "lignes": complet.split("\n")}))
     except OSError:
         pass
     rends_le_tour(ancre)
+    if texte is None:                             # rien n'a changé à l'écran
+        if signaux:
+            emet(evenement, "\n\n".join(signaux))
+        return
     # Les signaux du message D'ABORD : ils portent sur ce qu'on vient de lire.
     if signaux:
         texte = "%s\n\n%s" % ("\n\n".join(signaux), texte)
