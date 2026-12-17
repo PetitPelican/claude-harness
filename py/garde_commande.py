@@ -14,8 +14,11 @@ l'emporte : sa sortie est rendue telle quelle, octet pour octet, et les suivants
 jugent pas. L'ordre est celui de la déclaration d'avant ; les quatre gardes qui
 refusent passent avant `envoi`, qui ne fait que demander le clic de l'humain.
 
-    Bash        mind-guard, production, coffre, consignes, envoi
-    PowerShell  production, envoi            (les seules déclarées sur PowerShell)
+    Bash        mind-guard, production, coffre, consignes, contournement, envoi
+    PowerShell  production, contournement, envoi
+
+La garde des contournements (0.20.7) s'est ajoutée ici plutôt qu'en sixième hook,
+pour la raison même de ce fichier.
 
 Les gardes séparées restent appelables (`harnais coffre`, …) : les tests, les
 contrôles et le banc les jouent une à une.
@@ -44,8 +47,8 @@ import sys
 
 # (nom de la sous-commande, module) — l'ordre est celui de l'ancienne déclaration.
 GARDES = (("mind-guard", "mind_guard"), ("production", "production"), ("coffre", "coffre"),
-          ("consignes", "consignes"), ("envoi", "envoi"))
-PAR_OUTIL = {"PowerShell": ("production", "envoi")}
+          ("consignes", "consignes"), ("contournement", "contournement"), ("envoi", "envoi"))
+PAR_OUTIL = {"PowerShell": ("production", "contournement", "envoi")}
 DELAI_JUGEMENT = 20.0
 
 MOTIF_DELAI = (

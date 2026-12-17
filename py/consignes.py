@@ -70,12 +70,19 @@ def _jetons(segment):
 
 
 def ecrit_un_claude_md(cmd):
-    if not NOM.search(cmd):
+    return ecrit_vers(cmd, _nomme, NOM)
+
+
+def ecrit_vers(cmd, nomme, nom):
+    """Vrai si la commande ÉCRIT (redirige, efface, déplace, édite sur place, script)
+    vers un fichier que `nomme(jeton)` reconnaît ; `nom` (regex) est le filtre rapide
+    sur le texte. Sert au verrou des consignes et à la garde des contournements."""
+    if not nom.search(cmd):
         return False
     texte, corps = _decoupe(cmd)
     # 1. Les redirections : seule leur CIBLE compte.
     for m in re.finditer(r"(?<![0-9<])>>?\|?\s*(\"[^\"]*\"|'[^']*'|[^\s;&|<>]+)", texte):
-        if _nomme(m.group(1)):
+        if nomme(m.group(1)):
             return True
     # 2. Les commandes, segment par segment.
     for seg in re.split(r"&&|\|\||[;|\n]", texte):
@@ -89,26 +96,26 @@ def ecrit_un_claude_md(cmd):
             continue
         prog, args = os.path.basename(tok[k]), [a for a in tok[k + 1:] if not a.startswith(">")]
         noms = [a for a in args if not a.startswith("-")]
-        if prog in TOUT_ARG and any(_nomme(a) for a in noms):
+        if prog in TOUT_ARG and any(nomme(a) for a in noms):
             return True
-        if prog in DERNIER_ARG and noms and _nomme(noms[-1]):
+        if prog in DERNIER_ARG and noms and nomme(noms[-1]):
             return True
-        if prog == "tee" and any(_nomme(a) for a in noms):
+        if prog == "tee" and any(nomme(a) for a in noms):
             return True
         if prog in ("sed", "perl") and any(a.startswith("-i") or (a.startswith("-") and "i" in a[1:] and prog == "perl")
-                                           for a in args) and any(_nomme(a) for a in noms):
+                                           for a in args) and any(nomme(a) for a in noms):
             return True
         if prog == "git":
             verbes = [a for a in noms if a in GIT_ECRIT]
-            if verbes and any(_nomme(a) for a in noms):
+            if verbes and any(nomme(a) for a in noms):
                 return True
         if INTERPRETES.fullmatch(prog or "") and ("-c" in args or "-e" in args):
             s = " ".join(args)
-            if NOM.search(s) and ECRIT_SCRIPT.search(s):
+            if nom.search(s) and ECRIT_SCRIPT.search(s):
                 return True
     # 3. Un script passé en heredoc à un interprète : son texte EST le geste.
     for ouvre, b in corps:
-        if INTERPRETES.search(ouvre.split("<<")[0]) and NOM.search(b) and ECRIT_SCRIPT.search(b):
+        if INTERPRETES.search(ouvre.split("<<")[0]) and nom.search(b) and ECRIT_SCRIPT.search(b):
             return True
     return False
 

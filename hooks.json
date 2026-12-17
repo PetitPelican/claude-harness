@@ -47,6 +47,11 @@
             "type": "command",
             "command": "sh ./bin/harnais consignes",
             "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais contournement",
+            "timeout": 20
           }
         ]
       },

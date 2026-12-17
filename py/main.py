@@ -13,7 +13,8 @@ import sys
 
 MINIMUM = (3, 9)
 # Les hooks qui REFUSENT quand ils sont absents rendent 2 ; tous les autres 1.
-_REFUSE = ("mind-guard", "consignes", "production", "coffre", "sous-agent", "garde-commande")
+_REFUSE = ("mind-guard", "consignes", "production", "coffre", "sous-agent", "garde-commande",
+           "contournement")
 
 
 def _trop_vieux(sous):
@@ -40,6 +41,8 @@ TABLE = {
     "projets":       ("projets", "main", "stdin"),
     "mind-guard":    ("mind_guard", "main", "stdin"),
     "consignes":     ("consignes", "main", "stdin"),
+    "contournement": ("contournement", "main", "stdin"),
+    "laissez-passer-contournement": ("contournement", "laissez_passer", "code"),
     "production":    ("production", "main", "stdin"),
     "laissez-passer": ("production", "laissez_passer", "code"),
     "coffre":        ("coffre", "main", "stdin"),
@@ -76,6 +79,7 @@ TABLE = {
     "aligne":        ("aligne", "main", "code"),
     "outils":        ("outils", "main", "code"),
     "repetitions":   ("repetitions", "main", "code"),
+    "ecart":         ("ecart", "main", "code"),
     "antigravity-manifeste": ("antigravity", "ecrit", "code"),
 }
 
@@ -110,6 +114,8 @@ POSER LE HARNAIS SUR UN PROJET — le seul geste à connaître pour démarrer :
                reste · à blanc par défaut · `--go` · `--types` (0.19.27)
   repetitions  ce que l'agent refait d'une session à l'autre et qui pourrait devenir un
                outil rangé — la forme seulement, jamais le contenu · `--tous` (0.20.6)
+  ecart        AVANT.png APRES.png — ce qui change entre deux captures, dit en texte ;
+               seules les zones qui changent sont écrites en petites images (0.20.7)
   antigravity-manifeste  le manifeste natif d'Antigravity, tiré de celui de Claude Code
                à blanc par défaut · `--go` (0.20.0)
   version      la version du paquet, et l'état du code qui l'a produite
@@ -117,6 +123,9 @@ POSER LE HARNAIS SUR UN PROJET — le seul geste à connaître pour démarrer :
                pour la durée réglée ; journalisé
   laissez-passer-lot  « <le oui de l'humain> » — laisse partir, 120 min, les sous-agents
                qui lisent du visuel, par lots de 30 au plus ; journalisé
+  laissez-passer-contournement  « <le oui de l'humain> » — 30 min pour un geste que la
+               garde des contournements refuse ; la citation est vérifiée dans la
+               transcription (ce que l'humain a tapé ou répondu aux boutons) ; journalisé
 
 APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
   usage        PostToolUse/Read — note qu'une note de mémoire a servi
@@ -130,10 +139,13 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
   carnet    lecture du carnet d'équipe (JSON, pour comparer)
   equipe-amorce  crée le carnet d'équipe — appelé UNE fois, à la conversion
   garde-commande PreToolUse/Bash, PowerShell — UN Python pour les gardes des commandes :
-               mind-guard, production, coffre, consignes, envoi, dans cet ordre ;
+               mind-guard, production, coffre, consignes, contournement, envoi, dans
+               cet ordre ;
                le premier refus l'emporte ; refuse lui-même au-delà de 20 s (0.19.22)
   mind-guard PreToolUse/Bash — garde les faits du projet et la déclaration d'état
   consignes  PreToolUse — seuls le CTO, Harness et Archi écrivent un CLAUDE.md (14/10, 18/11)
+  contournement PreToolUse/Bash, PowerShell, Edit, Write — pas d'essai affaibli, de
+               vérification sautée ou maquillée, d'erreur avalée (0.20.7)
   production PreToolUse/Bash — rien ne part en Production sans laissez-passer (0.19)
   coffre       PreToolUse/Bash, Read, Grep — aucun outil n'affiche une valeur de secret (0.19.1)
   coffre-temoin PostToolUse — une clé passée en clair se signale : à refaire (0.19.1)
