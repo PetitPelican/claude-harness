@@ -23,6 +23,19 @@ def dossier():
     return os.path.join(socle.socle(), "versions")
 
 
+def dossiers():
+    """Où RELIRE les traces. Le déclencheur écrit sous CLAUDE_PLUGIN_DATA, un
+    terminal n'a pas cette variable : `harnais versions` y lisait `~/.claude` et
+    ne montrait que des bancs d'essai, aucun vrai agent (mesuré le 17/12/2026)."""
+    racine = os.path.join(socle.maison(), ".claude", "plugins", "data")
+    try:
+        autres = [os.path.join(racine, n, "versions") for n in sorted(os.listdir(racine))
+                  if n.startswith("harnais-")]
+    except OSError:
+        autres = []
+    return [dossier()] + [d for d in autres if d != dossier()]
+
+
 def _cle(lancement):
     return "".join(c if (c.isascii() and c.isalnum()) or c in "-_" else "-" for c in lancement).strip("-")[:120]
 
@@ -69,20 +82,27 @@ def derniere_installee():
 
 
 def releve():
-    out = []
-    try:
-        noms = sorted(os.listdir(dossier()))
-    except OSError:
-        noms = []
-    for n in noms:
-        if not n.endswith(".json"):
-            continue
+    """La dernière trace de chaque dossier de lancement qui existe encore."""
+    vus = {}
+    for d in dossiers():
         try:
-            with open(os.path.join(dossier(), n), encoding="utf-8") as h:
-                out.append(json.load(h))
-        except (OSError, ValueError):
+            noms = sorted(os.listdir(d))
+        except OSError:
             continue
-    return out
+        for n in noms:
+            if not n.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(d, n), encoding="utf-8") as h:
+                    x = json.load(h)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(x, dict) or not os.path.isdir(str(x.get("dossier") or "")):
+                continue
+            ancien = vus.get(x["dossier"])
+            if ancien is None or str(x.get("demarre")) > str(ancien.get("demarre")):
+                vus[x["dossier"]] = x
+    return list(vus.values())
 
 
 def main(args):

@@ -54,6 +54,19 @@ class Versions(unittest.TestCase):
         d = json.loads(out)
         self.assertEqual([x["version"] for x in d["sessions"]], ["0.18.10"], "une ligne par dossier, la dernière")
 
+    def test_un_terminal_lit_ce_que_le_declencheur_a_ecrit(self):
+        donnees = os.path.join(self.maison, ".claude", "plugins", "data", "harnais-atelier")
+        with mock.patch.dict(os.environ, {"CLAUDE_PLUGIN_DATA": donnees}), \
+                mock.patch.object(versions, "identite", lambda: "0.18.10 abc"):
+            versions.note({"session_id": "s1"})
+        with mock.patch.dict(os.environ):
+            del os.environ["CLAUDE_PLUGIN_DATA"]             # le shell d'un agent ne l'a pas
+            code, out = self.lance()
+            self.assertEqual(code, 0, out)
+            self.assertIn(self.agent, out)
+            shutil.rmtree(self.agent)                        # un banc effacé ne compte plus
+            self.assertNotIn(self.agent, self.lance()[1])
+
     def test_temoin_rien_note_ne_passe_pas_pour_a_jour(self):
         code, out = self.lance()
         self.assertIn("aucune session notée", out)

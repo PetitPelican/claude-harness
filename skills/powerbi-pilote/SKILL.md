@@ -4,8 +4,8 @@ description: >
   Power BI de A à Z : le parcours qu'un agent suit pour construire ou changer un rapport
   Power BI de bout en bout — besoin, inventaire, modèle, mesures, plan des pages, pages et
   visuels, contrôle, remise — une étape à la fois, chacune avec son critère de sortie
-  vérifiable, l'humain validant aux étapes clés. Tient la page `parcours.md` que le
-  briefing récite en une ligne. Trigger: /powerbi-pilote, « nouveau rapport Power BI »,
+  vérifiable, l'humain validant aux étapes clés. Ses huit étapes forment la section
+  « Parcours » de la todo, que le briefing récite en une ligne. Trigger: /powerbi-pilote, « nouveau rapport Power BI »,
   « refaire ce rapport », « ajouter une page / une mesure au rapport », « Power BI de A à Z ».
 ---
 
@@ -21,28 +21,32 @@ Sources : le parcours de `microsoft/skills-for-fabric` (MIT ; savoir-faire
 récitation de l'étape en cours (Manus, todo.md ; Anthropic, « effective harnesses for
 long-running agents »).
 
-## La page du parcours
+## Le parcours dans la todo
 
-Au départ, écrire `parcours.md` dans la mémoire de travail de l'agent (à côté de
-`todo.md`) ; la tenir à jour à chaque changement d'étape. Le briefing en affiche
-l'en-tête en une ligne, à chaque démarrage et après chaque changement.
+Au départ, écrire les huit étapes en tête de la todo, dans la section « Parcours » (le
+savoir-faire `parcours` en donne la forme) ; avancer la case à chaque changement
+d'étape. Le briefing récite l'étape en cours en une ligne, à chaque démarrage et après
+chaque changement.
 
 ```markdown
----
-parcours: Power BI de A à Z — <le rapport>
-etape: 4/8 Mesures
-sortie: chaque mesure nouvelle rend sa valeur de référence (écart nul)
-maj: AAAA-MM-JJ
----
+## Parcours — Power BI de A à Z : <le rapport>
 
-# Journal
-- 1 Besoin — validé par l'humain le JJ/MM (fiche : <chemin>)
-- 2 Inventaire — fini : 3 pages, 41 visuels, modèle 12 tables ; connexion retenue
-- 3 Modèle — rien à changer (vérifié : clés uniques, relations 1-n)
+- [x] 1. Besoin — sortie : fiche de besoin validée par l'humain
+      fait le JJ/MM : fiche <chemin>, oui de l'humain
+- [x] 2. Inventaire — sortie : carte et connexion notées
+      fait : 3 pages, 41 visuels, modèle 12 tables ; connexion retenue
+- [x] 3. Modèle — sortie : requêtes de structure vertes
+      rien à changer (vérifié : clés uniques, relations 1-n)
+- [>] 4. Mesures — sortie : chaque mesure rend sa valeur de référence (écart nul)
+- [ ] 5. Plan des pages ⏸ — sortie : plan validé par l'humain
+- [ ] 6. Pages et visuels — sortie : la carte montre chaque page du plan
+- [ ] 7. Contrôle — sortie : le tableau du fini rempli
+- [ ] 8. Remise ⏸ — sortie : le oui de l'humain
 ```
 
-Le journal dit, par étape finie, la preuve de sortie en une ligne. Une étape reprise
-après un échec se note aussi, avec sa cause.
+Sous une étape finie, une ligne de suite dit sa preuve de sortie. Une étape reprise
+après un échec se note aussi, avec sa cause. Un parcours commencé avant la 0.20.12
+dans une page `parcours.md` reste lu, mais la section de la todo passe devant.
 
 ## Les outils
 
@@ -141,7 +145,8 @@ Le compte rendu à l'humain : ce qui a changé, le tableau du fini, ce qui n'est
 testé, ce qui a été remarqué sans être changé, les hypothèses. **Publier** (service,
 espace de travail) n'arrive que sur une demande explicite de publier ; approuver des
 changements ou un aperçu n'en est pas une.
-**Sortie :** le oui de l'humain ; la page du parcours passe à `etape: 8/8 Remis`.
+**Sortie :** le oui de l'humain ; la huitième case est cochée, et `harnais parcours range --go` sort le
+parcours fini de la todo.
 
 ## Ce qui arrête tout
 
