@@ -24,7 +24,12 @@ import re
 
 GARDIENS = ("CTO", "Harness", "Archi")
 
-NOM = re.compile(r"CLAUDE\.md", re.I)
+_NOMS_CONSIGNES = ("claude.md", "claude.local.md", "gemini.md", "agents.md")
+_RE_RULES = re.compile(r"(?:^|/)[._](?:claude|agents?)/rules/.+\.md$", re.I)
+NOM = re.compile(
+    r"(?:CLAUDE(?:\.local)?|GEMINI|AGENTS)\.md"
+    r"|[._](?:claude|agents?)[\\/]rules[\\/][^\s\"'|;&<>]+\.md", re.I)
+_INDICES = ("claude.md", "claude.local.md", "gemini.md", "agents.md", "/rules/", "\\rules\\")
 
 # Une commande qui NOMME un CLAUDE.md n'est pas une commande qui l'ÉCRIT : QA,
 # 14/10/2026, s'est vu refuser l'ajout d'une ligne à son todo parce que la ligne
@@ -38,8 +43,8 @@ GIT_ECRIT = {"rm", "mv", "checkout", "restore", "apply", "am", "stash", "reset"}
 
 
 def _nomme(tok):
-    tok = tok.strip("'\"")
-    return os.path.basename(tok.rstrip("/")).lower() == "claude.md"
+    tok = tok.strip("'\"").replace("\\", "/").rstrip("/")
+    return os.path.basename(tok).lower() in _NOMS_CONSIGNES or bool(_RE_RULES.search(tok))
 
 
 def _decoupe(cmd):
@@ -126,7 +131,10 @@ def agent():
 
 
 def vise(chemin):
-    return isinstance(chemin, str) and os.path.basename(chemin).lower() == "claude.md"
+    if not isinstance(chemin, str) or not chemin:
+        return False
+    p = chemin.replace("\\", "/").rstrip("/")
+    return os.path.basename(p).lower() in _NOMS_CONSIGNES or bool(_RE_RULES.search(p))
 
 
 def juge(d):
@@ -143,14 +151,14 @@ def juge(d):
         cmd = ti.get("command")
         if not isinstance(cmd, str) or not ecrit_un_claude_md(cmd):
             return None
-        cible = "un CLAUDE.md"
+        cible = "un fichier de consignes"
     else:
         return None
     if agent() in GARDIENS:
         return None
     return (
-        "consignes : les CLAUDE.md ne se modifient que par %s (décisions du "
-        "14/10 et du 18/11/2026).\n\n"
+        "consignes : les fichiers de consignes (CLAUDE.md, GEMINI.md, AGENTS.md, rules/) "
+        "ne se modifient que par %s (décisions du 14/10 et du 18/11/2026).\n\n"
         "  visé : %s\n\n"
         "Ce fichier dit à chaque agent qui il est ; il ne bouge que sur l'ordre de l'humain. "
         "Si une consigne te semble fausse ou manquante, écris-le dans ton todo, adressé à "
@@ -160,7 +168,8 @@ def juge(d):
 
 
 def main(entree):
-    if "claude.md" not in entree.lower():
+    bas = entree.lower()
+    if not any(m in bas for m in _INDICES):
         return
     import json
     import sys

@@ -181,6 +181,13 @@ class Outils(Base):
         self.regle("browser_subagent")
         self.refuse("browser_subagent", Task="x")
 
+    def test_les_outils_mappes_d_antigravity_sont_tenus(self):
+        self.regle("Workflow", "ScheduleWakeup", "SearchPlugins", "WebSearch", "AskUserQuestion")
+        for o in ("Workflow", "ScheduleWakeup", "SearchPlugins", "WebSearch", "AskUserQuestion"):
+            self.refuse(o)
+            self.assertTrue(D.tenue(o), o)
+        self.assertEqual(D.non_tenus(self.p, self.h), [])
+
     def test_une_demande_reste_une_demande(self):
         self.regle(ask=["Bash(git push*)"])
         v = self.juge("Bash", command="git push origin essai")

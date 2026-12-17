@@ -56,7 +56,17 @@
         ]
       },
       {
-        "matcher": "invoke_subagent",
+        "matcher": "ask_question",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh ./bin/harnais questions",
+            "timeout": 20
+          }
+        ]
+      },
+      {
+        "matcher": "invoke_subagent|run_workflow",
         "hooks": [
           {
             "type": "command",
