@@ -1,5 +1,5 @@
-controles: verdict du 2026-12-16 16:17
-source: py=3235089f7b4fb69db0aef3722eb4a659dbf90d26 hooks=c7453aeb70b0aed8265ff44437f5bd64c5dcc6af skills=5ec7d4d0fcc7923a6d2fc4a128496f6a3f84593a
+controles: verdict du 2026-12-17 09:00
+source: py=c8444b8b7c19e04f983a3492d1413c382ebd2d83 hooks=d013ede819f6219cf8d0760c36be30e52ee01d27 skills=5ec7d4d0fcc7923a6d2fc4a128496f6a3f84593a
 ecarts: 16 sur 28
 binaire livre: OK
 temoins du lanceur: OK
@@ -27,5 +27,5 @@ temoins du lanceur: OK
 - ÉCART faits des experts · 6 écart(s)
 - OK    renvois de fin de tour · renvois : 0 écart(s)
 - ÉCART canal Notion · témoin introuvable : la 0.12.6 n'a pas pu être ressortie
-- OK    doc et code · témoin : 133 citation(s), 26 compétence(s), 35 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
+- OK    doc et code · témoin : 137 citation(s), 26 compétence(s), 35 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
 - ÉCART garde du coffre · AVEUGLE : Doppler n'est pas installé — aucune commande n'a été jouée.

@@ -71,7 +71,7 @@ MARGE = 6           # ce qu'il faut garder pour démarrer, traduire et écrire l
 # l'irréversible — Production, envois vers la branche principale, consignes —
 # écrivent donc un refus quand elles ne peuvent pas juger. Les autres laissent
 # passer : une panne ne doit pas arrêter tout un agent pour une lecture.
-FERMEES = ("garde-commande", "consignes", "production", "envoi")
+FERMEES = ("garde-commande", "consignes", "contournement", "production", "envoi")
 
 
 def panne(sous, detail):

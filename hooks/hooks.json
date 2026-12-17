@@ -58,6 +58,11 @@
             "type": "command",
             "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" consignes; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — le verrou des consignes ne juge pas : on refuse plutot que de laisser passer. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 2",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "b=\"${CLAUDE_PLUGIN_ROOT}/bin/harnais\"; [ -f \"$b\" ] && exec sh \"$b\" contournement; echo \"harnais : le lanceur du paquet manque dans ${CLAUDE_PLUGIN_ROOT}/bin — la garde des contournements ne juge pas : on refuse plutot que de laisser passer. Remettre le paquet en etat : claude plugin update harnais@atelier\" >&2; exit 2",
+            "timeout": 10
           }
         ],
         "matcher": "Edit|Write|MultiEdit|NotebookEdit"

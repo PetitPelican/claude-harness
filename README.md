@@ -244,6 +244,64 @@ qu'une fois. Mesuré sur un poste le 16/12/2026 : 43 % des scripts écrits à la
 volée refaisaient le travail de l'outil Edit, et les captures d'écran relues
 versaient au contexte plus que tous les scripts réunis.
 
+## Comparer deux captures sans les regarder (0.20.7)
+
+`harnais ecart AVANT.png APRES.png` compare deux captures pixel à pixel, hors du
+contexte de l'agent, et ne rend que du texte : combien de pixels changent, et
+dans quelles zones (rectangles). Pour chaque zone, il écrit une petite image
+« avant | après » recadrée, et un plan de la page en vignette où les zones sont
+encadrées. L'agent n'ouvre que ce dont il a besoin : souvent rien, sinon un
+recadrage de quelques dizaines de jetons au lieu de deux captures entières
+(environ 2 700 jetons chacune en 1920×1080). Un écart de couleur de 8 sur 255 ou
+moins est tenu pour du lissage (`--tolerance`). PNG 8 bits non entrelacé
+seulement — ce que rendent Chrome, Edge et Playwright —, bibliothèque standard
+seule. Les images vont à côté de l'« après » (`<après>-ecart/`), ou dans
+`--sortie`. Quand l'écart couvre plus de la moitié de la page, il n'écrit pas de
+recadrages : il dit d'ouvrir l'« après », qui coûte alors moins.
+
+Mesuré sur un poste le 16/12/2026 : 3 524 captures relues en 30 jours, environ
+6,5 M de jetons, et six sur dix suivaient une autre capture à moins de trois
+gestes. Rejoué sur 150 vraies paires de captures successives de même taille :
+63 % de jetons en moins, en comptant l'« après » entier chaque fois que l'écart
+était trop large (109 fois sur 150) ; 2 s en médiane, 8 s au plus.
+
+## Pas de contournement (0.20.7)
+
+Décision du 16/12/2026 : pas de contournement, seulement des solutions robustes.
+Une consigne écrite reste indicative ; la garde des contournements, elle, refuse
+le geste avant qu'il parte (Bash et PowerShell par la garde des commandes ; Edit,
+Write, MultiEdit et NotebookEdit par son propre hook). Elle ne refuse que ce qui
+se reconnaît sans deviner :
+
+- **essai affaibli** — dans un fichier d'essai, une retouche qui retire des
+  assertions, ajoute un saut ou un échec attendu inconditionnel (`skip`, `xfail`,
+  `it.skip`, `xit`…) ou une assertion toujours vraie ; un essai effacé (`rm`,
+  `Remove-Item`, `git rm`, `os.remove` dans un script) ; un `sed -i` qui en supprime
+  des lignes ou des assertions. Un saut sous un `if` reste libre ;
+- **vérification sautée** — `--no-verify`, `commit -n`, signature coupée, hooks
+  détournés par `core.hooksPath`, `HUSKY=0` ou `SKIP=` devant git ;
+- **historique réécrit** — `git push --force` sous toutes ses formes ;
+- **échec maquillé** — une vérification (pytest, unittest, npm test, tsc, cargo
+  test…) suivie de `|| true`, `|| :` ou `; exit 0` ;
+- **erreur masquée** — dans un fichier de code qui existe déjà, un `except: pass`,
+  un `catch {}` vide, ou un silence de vérificateur ajouté (`# type: ignore`,
+  `@ts-ignore`, `eslint-disable`…). Un fichier neuf est libre.
+
+Elle ne voit pas une valeur en dur qui répond aux entrées d'un essai, ni un
+contournement écrit sous une autre forme ; elle ne juge que le geste, jamais la
+fin du tour. Le refus dit pourquoi et quoi faire : corriger la cause ; si le
+geste est vraiment le bon (un essai faux), l'expliquer à l'humain et lui
+demander ; sur son oui, `harnais laissez-passer-contournement "<sa réponse,
+citée>"`. La citation est vérifiée au moment du geste dans la transcription :
+elle doit venir d'un message tapé par l'humain ou d'une réponse aux boutons,
+depuis moins de 3 h. Un autre agent ou un outil ne peut pas la fournir. Le
+laissez-passer vaut 30 min pour l'agent qui l'a posé ; tout est journalisé.
+Sous Antigravity, la garde juge les commandes et les retouches, mais pas le
+laissez-passer, faute de transcription au même format.
+
+Rejouée sur 30 jours de gestes d'un poste (29 500 gestes) : 8 refus, dont des
+assertions retirées et un essai retiré du dépôt, que l'agent aurait dû dire.
+
 ## Un projet peut mettre en ligne sans le oui de l'humain
 
 Décision du 05/12/2026 (0.19.29). Les règles d'un projet ferment sa Production
