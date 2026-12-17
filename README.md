@@ -19,7 +19,7 @@ de mise à jour. Pour comprendre ce qu'il fait et pourquoi, lire
 | `hooks/hooks.json` | les dix-sept déclencheurs — briefing d'entrée (deux), garde de commit, garde de la Production, verrou des consignes, garde du coffre et son témoin, garde des sous-agents, garde de l'ouverture de session, garde des questions, garde des envois, journal, compteur d'usage de la mémoire (deux), la note d'un refus du mode auto, la fin de tour qui porte les dix-sept gardes, et celle des tâches Notion (éteinte sauf réglage). Chacun lance le lanceur, rien d'autre |
 | `bin/harnais` | le lanceur, un script `sh` : il cherche un vrai Python, lance `py/main.py`, et **dit** quand il n'en trouve pas |
 | `py/` | le programme : du Python (3.9 au moins), bibliothèque standard seule, rien à compiler ni à installer d'autre que Python lui-même |
-| `skills/` | les compétences : `agentic-adopte`, `agentic-agents`, `agentic-team`, `agentic-clean`, `agentic-init`, `project-init`, `publish-docs`, `caveman` |
+| `skills/` | les compétences : `agentic-adopte`, `agentic-agents`, `agentic-team`, `agentic-clean`, `agentic-init`, `project-init`, `publish-docs`, `caveman`, `powerbi-pilote` |
 | `rechutes.md` | la liste de contrôle rejouée **avant d'affirmer**. C'est une **amorce** : dès que l'agent écrit la sienne, elle vit dans les données et celle-ci n'est plus lue |
 | `criteres-*.md` | les critères des deux juges — livrés avec le paquet, pour que l'agent jugé ne puisse pas les changer sans laisser de trace |
 
@@ -301,6 +301,54 @@ laissez-passer, faute de transcription au même format.
 
 Rejouée sur 30 jours de gestes d'un poste (29 500 gestes) : 8 refus, dont des
 assertions retirées et un essai retiré du dépôt, que l'agent aurait dû dire.
+
+## Sur message, le briefing ne redit que l'écart (0.20.8)
+
+Le briefing complet part à l'ouverture d'une session (et après un compactage).
+Ensuite, quand un fichier surveillé change, il ne redit que les lignes qui ont
+changé — les nouvelles en entier, les disparues par leur début — et se tait quand
+rien n'a changé à l'écran. Mesuré sur un mois : sept briefings redits sur dix
+étaient identiques au précédent, neuf sur dix à deux lignes près, et la moitié
+venaient de l'agent lui-même, qui venait d'écrire sa mémoire de travail.
+
+## Un rapport Power BI lu en texte (0.20.8)
+
+Sur un mois d'agents Power BI, la plupart des gestes servaient à ouvrir un
+`visual.json` après l'autre pour savoir ce qu'une page montre, et près d'un appel
+au connecteur sur trois à se connecter, se reconnecter ou chercher l'instance. Les
+requêtes DAX, elles, ne se répètent presque pas d'une session à l'autre : pas de
+bibliothèque de requêtes, une carte et une connexion.
+
+```
+harnais pbi carte [CHEMIN] [--page NOM] [--tout] [--json]
+harnais pbi cherche TEXTE [CHEMIN]
+harnais pbi connexion [--retiens ESPACE MODELE] [--oublie]
+```
+
+- **carte** — les pages dans l'ordre du rapport (cachées signalées), leurs
+  visuels par type, les mesures montrées et les filtres ; le modèle relié (tables,
+  mesures) lu dans ses fichiers TMDL. `--page` (nom affiché ou identifiant, même
+  partiel) donne le détail visuel par visuel : type, titre, position, champ par
+  rôle, groupe, visuel caché, et le dossier à ouvrir pour le retoucher.
+- **cherche** — où sert une mesure ou une colonne : les visuels (page et rôle),
+  les filtres, et les mesures du modèle qui la nomment dans leur formule.
+- **connexion** — les Power BI Desktop ouverts sur le poste dont le moteur répond
+  (port et fichier ouvert), la connexion Fabric retenue pour le projet
+  (`.claude/powerbi.json` : un espace et un modèle, aucun secret), et l'appel exact
+  à passer au connecteur.
+
+En lecture seule : il n'écrit dans aucun rapport ni modèle, n'ouvre pas Desktop,
+n'exécute aucune requête et ne lit aucune donnée (le cache d'un modèle n'est jamais
+ouvert, un filtre se dit par son champ, jamais par ses valeurs). Format PBIR
+seulement ; un rapport au format d'avant est nommé comme tel.
+
+Le savoir-faire `powerbi-pilote` (« Power BI de A à Z ») mène un rapport de bout
+en bout en huit étapes — besoin, inventaire, modèle, mesures, plan des pages, pages
+et visuels, contrôle, remise — une à la fois, chacune avec son critère de sortie
+vérifiable ; l'humain valide le besoin, le plan des pages et la remise. Il tient
+une page `parcours.md` dans la mémoire de travail de l'agent, dont le briefing
+récite l'étape en cours en une ligne. Repris et resserré de
+`microsoft/skills-for-fabric` (MIT).
 
 ## Un projet peut mettre en ligne sans le oui de l'humain
 
