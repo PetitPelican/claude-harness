@@ -1,12 +1,12 @@
-controles: verdict du 2026-12-17 09:46
-source: py=86838e223cce4d5f0fe2684fe91c5c1b14bc52c7 hooks=d013ede819f6219cf8d0760c36be30e52ee01d27 skills=f8958d8d471253380c640161dae51691e2b8abad
-ecarts: 17 sur 28
+controles: verdict du 2026-12-17 10:51
+source: py=1b90f1920ed65cee4b62300e3b5699d902b1294c hooks=d013ede819f6219cf8d0760c36be30e52ee01d27 skills=f8958d8d471253380c640161dae51691e2b8abad
+ecarts: 16 sur 28
 binaire livre: OK
 temoins du lanceur: OK
 - ÉCART compteur d'usage · ⚠ ce contrôle n'a affiché AUCUNE preuve — on ne sait pas ce qu'il a examiné
 - OK    journal · témoin journal · 5 cas figés au commit e406beb2 (origine python) · contre-exemple commit-simple ≠ hors-commit · ÉCARTS : AUCUN — le Rust rend le témoi
 - ÉCART résolveur mémoire · témoin memoire · 10 cas figés au commit e406beb2 (origine python) · contre-exemple en-place ≠ chemin inexistant · 10 formes, 1 résolutions non nulles
-- ÉCART garde de commit · témoin mind-guard · 19 cas figés au commit e406beb2 (origine python) · contre-exemple en-tête absent ≠ pas un commit · 10 refus, 8 passages
+- OK    garde de commit · témoin mind-guard · 19 cas figés au commit e406beb2 (origine python) · contre-exemple en-tête absent ≠ pas un commit · 11 refus, 7 passages · ÉCARTS :
 - OK    carnet d'équipe · témoin carnet · 5 cas figés au commit e406beb2 (origine python) · contre-exemple lecture-Alpha-QA ≠ lecture-CTO · 5 entrées, 4 agents · ÉCARTS : AUCUN
 - ÉCART briefing · témoins : 12 briefings servis, 0 silences — UserPromptSubmit muet en régime établi : True · le repli s'annonce : sans objet (le repli Python n'est plu
 - ÉCART briefing · mémoire · témoin briefing-mem · 2 cas figés au commit e406beb2 (origine python) · contre-exemple briefing-servi ≠ usage-reecrit · mémoire: 3 note(s) sur 5 n'ont
@@ -27,5 +27,5 @@ temoins du lanceur: OK
 - ÉCART faits des experts · 6 écart(s)
 - OK    renvois de fin de tour · renvois : 0 écart(s)
 - ÉCART canal Notion · témoin introuvable : la 0.12.6 n'a pas pu être ressortie
-- OK    doc et code · témoin : 151 citation(s), 26 compétence(s), 35 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
+- OK    doc et code · témoin : 153 citation(s), 26 compétence(s), 35 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
 - ÉCART garde du coffre · AVEUGLE : Doppler n'est pas installé — aucune commande n'a été jouée.

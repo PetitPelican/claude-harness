@@ -12,10 +12,11 @@ POURQUOI. Mesuré sur un poste le 17/12/2026, 30 jours d'agents Power BI :
     Décision de l'humain le 17/12 : la carte et la connexion, pas de bibliothèque.
 
 CE QU'IL FAIT — en lecture, bibliothèque standard seule :
-  carte    [CHEMIN] [--page NOM] [--tout] [--json]
+  carte    [CHEMIN] [--page NOM] [--tout] [--donnees] [--json]
            les pages du rapport, leurs visuels par type et les champs qu'ils
            montrent ; `--page` (nom affiché ou identifiant, même partiel) donne le
-           détail visuel par visuel : type, titre, position, champ par rôle, dossier
+           détail visuel par visuel : type, titre, position, champ par rôle, dossier ;
+           `--json` rend la même lecture en données, réduite par `--page` et `--donnees`
   cherche  TEXTE [CHEMIN]
            où sert une mesure ou une colonne : visuels (page, rôle), filtres, et
            les mesures du modèle qui la nomment dans leur formule
@@ -143,6 +144,23 @@ def _titre(v):
     return None
 
 
+def _texte_zone(v):
+    """Le texte d'une zone de texte : ses paragraphes, séparés par « / »."""
+    out = []
+    for g in ((v.get("objects") or {}).get("general") or []):
+        for par in ((g.get("properties") or {}).get("paragraphs") or []):
+            t = "".join(r.get("value", "") for r in (par.get("textRuns") or [])
+                        if isinstance(r, dict) and isinstance(r.get("value"), str)).strip()
+            if t:
+                out.append(t)
+    return " / ".join(out) or None
+
+
+# Ce qui habille une page sans montrer de données : masqué par `--donnees`.
+DECOR = {"textbox", "image", "shape", "basicShape", "actionButton", "groupe",
+         "pageNavigator", "bookmarkNavigator"}
+
+
 def _filtres(cfg):
     out = []
     for f in ((cfg or {}).get("filters") or []):
@@ -169,6 +187,8 @@ def lis_visuel(p):
         "id": d.get("name") or os.path.basename(os.path.dirname(p)),
         "type": v.get("visualType") or ("groupe" if groupe else "?"),
         "titre": (groupe or {}).get("displayName") if groupe else _titre(v),
+        "texte": _texte_zone(v),
+        "legende": None,
         "groupe": d.get("parentGroupName"),
         "cache": bool(d.get("isHidden")),
         "position": [round(pos.get(k, 0)) for k in ("x", "y", "width", "height")],
@@ -180,6 +200,70 @@ def lis_visuel(p):
 
 
 # ── Le rapport entier ──────────────────────────────────────────────────────────
+
+def _etiquette(v, zones):
+    """Le texte qui désigne à l'écran un visuel sans titre, ou None. Trois formes
+    mesurées sur un rapport réel le 17/12/2026 :
+      · à GAUCHE, sur la même ligne (l'étiquette d'un segment) — cherchée d'abord :
+        elle finit au plus 60 px avant lui, ou mord de 12 px au
+        plus sur lui ; à moitié au moins à sa hauteur, pas plus de deux fois plus
+        haute (un corps de texte n'est pas une étiquette). Souvent PLUS LARGE que
+        le segment, qui est compact (troisième essai, 17/12) : un visuel plus de
+        trois fois plus haut que la zone (80 px au moins) n'a pas d'étiquette à
+        gauche — le sous-titre d'un graphique voisin n'est pas celle d'un tableau ;
+      · AU-DESSUS, ou posée dans le HAUT du visuel (l'étiquette d'une carte) : la
+        zone recouvre au moins la moitié de la plus étroite des deux largeurs, finit
+        au plus 40 px au-dessus du visuel ou dans sa moitié haute, et commence au
+        plus dans son quart haut ;
+      · un titre et son sous-titre EMPILÉS : la zone collée au-dessus de la plus
+        proche (15 px d'écart, ou 12 px de chevauchement au plus) est prise aussi,
+        et les deux se lisent « titre ·
+        sous-titre »."""
+    x, y, w, h = v["position"]
+    gauche = None
+    for z in zones:
+        zx, zy, zw, zh = z["position"]
+        trou = x - (zx + zw)
+        vertical = min(y + h, zy + zh) - max(y, zy)
+        if -12 <= trou <= 60 and zh <= max(2 * h, 40) and h <= max(3 * zh, 80) and \
+                vertical >= min(h, zh) / 2 and (gauche is None or trou < gauche[0]):
+            gauche = (trou, z["texte"])
+    if gauche:
+        return gauche[1]
+
+    def bas(z):
+        return z["position"][1] + z["position"][3]
+
+    def au_dessus(z):
+        zx, zy, zw, zh = z["position"]
+        recouvre = min(x + w, zx + zw) - max(x, zx)
+        return recouvre >= min(w, zw) / 2 and zy <= y + h / 4 and zy + zh <= y + h / 2
+
+    pile = sorted((z for z in zones if au_dessus(z)), key=lambda z: -bas(z))
+    if not pile or bas(pile[0]) < y - 40:
+        return None
+    sommet = pile[0]["position"][1]
+    titre = next((z for z in pile[1:] if sommet - 15 <= bas(z) <= sommet + 12), None)
+    return pile[0]["texte"] if titre is None else "%s · %s" % (titre["texte"], pile[0]["texte"])
+
+
+def _legendes(vis):
+    """Un visuel de données sans titre prend le texte qui le désigne à l'écran
+    (`_etiquette`), marqué comme tel ; à défaut, le nom du groupe qui le contient,
+    s'il n'est pas celui que Desktop donne par défaut. La position d'un visuel
+    groupé est relative à son groupe : on ne compare que dans un même groupe."""
+    zones = [z for z in vis if z["type"] == "textbox" and z["texte"] and not z["cache"]]
+    groupes = {g["id"]: g["titre"] for g in vis if g["type"] == "groupe" and g["titre"]
+               and not re.match(r"^(?:Group|Groupe)\s*\d*$", g["titre"].strip(), re.I)}
+    for v in vis:
+        if v["type"] in DECOR or v["titre"]:
+            continue
+        e = _etiquette(v, [z for z in zones if z["groupe"] == v["groupe"]])
+        if e:
+            v["legende"] = e
+        elif v["groupe"] in groupes:
+            v["legende"] = groupes[v["groupe"]]
+
 
 def lis_rapport(rapport):
     defn = os.path.join(rapport, "definition")
@@ -202,6 +286,7 @@ def lis_rapport(rapport):
                 v = lis_visuel(os.path.join(vd, x, "visual.json"))
                 if v:
                     vis.append(v)
+        _legendes(vis)
         pages.append({"id": i, "nom": pj.get("displayName") or i,
                       "taille": [pj.get("width"), pj.get("height")],
                       "cachee": pj.get("visibility") == "HiddenInViewMode",
@@ -279,7 +364,49 @@ def _court(l, n=3):
     return ", ".join(l[:n]) + (" +%d" % (len(l) - n) if len(l) > n else "")
 
 
-def texte_carte(r, page=None, tout=False):
+def _nom_visuel(v, n=24):
+    """Ce qui désigne un visuel à l'écran : son titre, sinon le texte qui le coiffe
+    (marqué ≈), sinon le texte d'une zone de texte, sinon rien."""
+    if v["titre"]:
+        return "«%s»" % _coupe(v["titre"], n)
+    if v["legende"]:
+        return "≈«%s»" % _coupe(v["legende"], n - 1)
+    if v["texte"]:
+        return "«%s»" % _coupe(v["texte"], n)
+    return "—"
+
+
+def _coupe(t, n):
+    return t if len(t) <= n else t[:n - 1] + "…"
+
+
+def choix_pages(r, page):
+    """Les pages que désigne `page` : nom affiché ou identifiant exact d'abord,
+    sinon partiel ; toutes sans `page` ; [] si aucune ne répond."""
+    if not page:
+        return list(r["pages"])
+    p = page.lower()
+    return [x for x in r["pages"] if p == x["id"].lower() or p == x["nom"].lower()] or \
+        [x for x in r["pages"] if p in x["id"].lower() or p in x["nom"].lower()]
+
+
+def _page_inconnue(r, page):
+    return "aucune page ne s'appelle « %s » ; pages : %s" % (
+        page, " · ".join(x["nom"] for x in r["pages"]))
+
+
+def carte_json(r, page=None, donnees=False):
+    """Le rapport lu, réduit comme la carte en texte : aux pages de `page`, et
+    sans les visuels d'habillage avec `donnees`. None si aucune page ne répond."""
+    choix = choix_pages(r, page)
+    if not choix:
+        return None
+    pages = [dict(p, visuels=[v for v in p["visuels"] if v["type"] not in DECOR])
+             if donnees else p for p in choix]
+    return dict(r, pages=pages)
+
+
+def texte_carte(r, page=None, tout=False, donnees=False):
     out = []
     if r["format"] != "PBIR":
         out.append("Rapport « %s » : %s" % (r["nom"], "format d'avant PBIR (report.json seul) — la "
@@ -297,15 +424,11 @@ def texte_carte(r, page=None, tout=False):
     out.append("  dossier : %s" % r["dossier"])
     if r.get("filtres"):
         out.append("  filtres du rapport : %s" % _court(r["filtres"], 6))
-    choix = r["pages"]
-    if page:
-        p = page.lower()
-        choix = [x for x in r["pages"] if p == x["id"].lower() or p == x["nom"].lower()] or \
-                [x for x in r["pages"] if p in x["id"].lower() or p in x["nom"].lower()]
-        if not choix:
-            out.append("  aucune page ne s'appelle « %s » ; pages : %s" % (
-                page, " · ".join(x["nom"] for x in r["pages"])))
-            return "\n".join(out)
+    choix = choix_pages(r, page)
+    if not choix:
+        out.append("  " + _page_inconnue(r, page))
+        return "\n".join(out)
+    detail = bool(page or tout)
     for n, pg in enumerate(r["pages"], 1):
         if pg not in choix:
             continue
@@ -321,29 +444,53 @@ def texte_carte(r, page=None, tout=False):
         if pg["filtres"]:
             out.append("  filtres de page : %s" % _court(pg["filtres"], 6))
         if mes:
-            out.append("  mesures montrées : %s" % _court(mes, 12))
-        if not (page or tout):
+            # En détail, la liste entière : c'est là qu'on la cherche.
+            out.append("  mesures montrées (%d) : %s" % (len(mes), ", ".join(mes) if detail else _court(mes, 12)))
+        if not detail:
             continue
+        groupes = {g["id"]: g["titre"] for g in pg["visuels"] if g["type"] == "groupe" and g["titre"]}
+        caches = 0
         for v in sorted(pg["visuels"], key=lambda v: (v["position"][1], v["position"][0])):
+            if donnees and v["type"] in DECOR:
+                caches += 1
+                continue
             x, y, w, h = v["position"]
             roles = " · ".join("%s: %s" % (k, _court(l)) for k, l in v["roles"].items())
-            out.append("  %-14s %-24s %4d,%-4d %4d×%-4d %s%s%s" % (
-                v["type"][:14], ("«%s»" % v["titre"][:22]) if v["titre"] else "—",
-                x, y, w, h, roles,
+            dans = groupes.get(v["groupe"]) or (v["groupe"] or "")[:8]
+            out.append("  %-14s %-26s %4d,%-4d %4d×%-4d %s%s%s" % (
+                v["type"][:14], _nom_visuel(v), x, y, w, h, roles,
                 ("  filtres: %s" % _court(v["filtres"])) if v["filtres"] else "",
-                ("  [caché]" if v["cache"] else "") + ("  [dans %s]" % v["groupe"][:8] if v["groupe"] else "")))
+                ("  [caché]" if v["cache"] else "") + ("  [dans %s]" % dans if dans else "")))
             out.append("  %s└ %s" % (" " * 14, os.path.relpath(v["dossier"], r["dossier"])))
-    if not (page or tout):
+        if caches:
+            out.append("  (%d visuel(s) d'habillage masqué(s) : zones de texte, images, formes, "
+                       "boutons, groupes — sans `--donnees` pour les voir)" % caches)
+    if not detail:
         out.append("")
-        out.append("Détail visuel par visuel : `harnais pbi carte --page \"<nom>\"` (ou `--tout`).")
+        out.append("Détail visuel par visuel : `harnais pbi carte --page \"<nom>\"` (ou `--tout`), "
+                   "`--donnees` pour taire l'habillage.")
     return "\n".join(out)
 
 
 # ── Chercher où sert un champ ──────────────────────────────────────────────────
 
+def _tmdl_hors_tables(m):
+    """Les fichiers TMDL du modèle hors des tables : cultures, perspectives, rôles,
+    relations, modèle. Un renommage doit les suivre aussi."""
+    d = os.path.join(m["dossier"], "definition")
+    for racine, dossiers, fichiers in os.walk(d):
+        dossiers[:] = sorted(x for x in dossiers if x != "tables")
+        for f in sorted(fichiers):
+            if f.endswith(".tmdl"):
+                yield os.path.join(racine, f)
+
+
 def cherche(r, texte):
+    """(visuels, filtres, formules, mentions). Les trois premiers sont des
+    RÉFÉRENCES de champ ; les mentions sont le nom écrit en clair (titre, zone de
+    texte, fichier TMDL hors tables) : à suivre aussi pour un renommage."""
     t = texte.lower().strip("[]'")
-    vis, filtres, formules = [], [], []
+    vis, filtres, formules, mentions = [], [], [], []
     for pg in r["pages"]:
         for f in pg["filtres"]:
             if t in f.lower():
@@ -356,6 +503,10 @@ def cherche(r, texte):
             for f in v["filtres"]:
                 if t in f.lower():
                     filtres.append(("visuel %s (%s, page « %s »)" % (v["id"][:8], v["type"], pg["nom"]), f))
+            for quoi in ("titre", "texte"):
+                if v[quoi] and t in v[quoi].lower():
+                    mentions.append(("page « %s » · %s %s (%s)" % (pg["nom"], v["type"], v["id"][:8], quoi),
+                                     os.path.relpath(v["dossier"], r["dossier"]), v[quoi]))
     for f in r.get("filtres") or []:
         if t in f.lower():
             filtres.append(("rapport", f))
@@ -365,16 +516,24 @@ def cherche(r, texte):
             for nom, formule in d["mesures"].items():
                 if t in nom.lower() or t in formule.lower():
                     formules.append((table, nom, t in nom.lower()))
-    return vis, filtres, formules
+        for f in _tmdl_hors_tables(m):
+            try:
+                with open(f, encoding="utf-8-sig") as h:
+                    n = sum(1 for l in h if t in l.lower())
+            except OSError:
+                continue
+            if n:
+                mentions.append(("modèle", os.path.relpath(f, m["dossier"]), "%d ligne(s)" % n))
+    return vis, filtres, formules, mentions
 
 
 def texte_cherche(r, texte):
-    vis, filtres, formules = cherche(r, texte)
+    vis, filtres, formules, mentions = cherche(r, texte)
     out = ["« %s » dans le rapport « %s » :" % (texte, r["nom"])]
     out.append("  %d visuel(s)" % len(vis))
     for page, v, role, c in vis:
         out.append("    page « %s » · %s %s · %s: %s · %s" % (
-            page, v["type"], ("«%s»" % v["titre"][:30]) if v["titre"] else v["id"][:8], role, c,
+            page, v["type"], _nom_visuel(v, 30) if _nom_visuel(v) != "—" else v["id"][:8], role, c,
             os.path.relpath(v["dossier"], r["dossier"])))
     out.append("  %d filtre(s)" % len(filtres))
     for ou, f in filtres:
@@ -385,6 +544,101 @@ def texte_cherche(r, texte):
             out.append("    %s[%s]%s" % (table, nom, "  (porte ce nom)" if defini else "  (le nomme dans sa formule)"))
     else:
         out.append("  modèle : non trouvé à côté du rapport (rapport relié à un modèle publié ?)")
+    out.append("  %d mention(s) en texte — le nom écrit en clair, pas une référence : "
+               "à suivre aussi pour un renommage" % len(mentions))
+    for ou, chemin, quoi in mentions:
+        out.append("    %s · %s · %s" % (ou, _coupe(quoi, 60), chemin))
+    return "\n".join(out)
+
+
+# ── Une mesure : sa formule et ses dépendances ─────────────────────────────────
+
+_REF = re.compile(r"(?:'((?:[^']|'')+)'|([A-Za-z_][\w]*))?\[([^\]]+)\]")
+
+
+def _index_mesures(m):
+    """{nom en minuscules: (table, nom, formule)}."""
+    idx = {}
+    for table, d in m["tables"].items():
+        for nom, formule in d["mesures"].items():
+            idx.setdefault(nom.lower(), (table, nom, formule))
+    return idx
+
+
+def references(formule, idx, tables=()):
+    """(mesures, colonnes, tables) nommées par une formule DAX. `[X]` seul est une
+    mesure si le modèle en a une de ce nom ; `'T'[X]` est une colonne, sauf si X est
+    une mesure de T. Une table nommée seule (`COUNTROWS(Posts)`,
+    `REMOVEFILTERS('Mois')`) compte aussi : un renommage ou un filtre la touche.
+    Chaînes entre guillemets doubles et commentaires sont ignorés."""
+    f = re.sub(r'"(?:[^"]|"")*"', '""', formule)
+    f = re.sub(r"//[^\n]*|--[^\n]*", "", f)
+    reste = _REF.sub(" ", f)
+    tabs = []
+    for t in tables:
+        cite = "'%s'" % t.replace("'", "''")
+        if cite.lower() in reste.lower() or (
+                re.match(r"^[A-Za-z_]\w*$", t) and
+                re.search(r"(?<![\w.'])%s(?![\w'])(?!\s*\()" % re.escape(t), reste, re.I)):
+            tabs.append(t)
+    mes, cols = [], []
+    for m in _REF.finditer(f):
+        table = (m.group(1).replace("''", "'") if m.group(1) is not None else m.group(2))
+        nom = m.group(3)
+        e = idx.get(nom.lower())
+        if e and (table is None or table == e[0]):
+            if e[1] not in mes:
+                mes.append(e[1])
+        elif table is not None:
+            c = "%s[%s]" % (table, nom)
+            if c not in cols:
+                cols.append(c)
+    return mes, cols, tabs
+
+
+def texte_mesure(r, nom):
+    m = r.get("modele")
+    if not m:
+        return "modèle : non trouvé à côté du rapport — la formule vit dans le modèle publié"
+    idx = _index_mesures(m)
+    cle = nom.strip("[]").lower()
+    e = idx.get(cle)
+    if not e:
+        proches = sorted(n for k, (_, n, _) in idx.items() if cle in k)
+        return "aucune mesure « %s »%s" % (nom, (" ; proches : %s" % _court(proches, 8)) if proches else "")
+    table, n, formule = e
+    out = ["%s[%s]" % (table, n), "  formule :"]
+    out.extend("    " + l for l in formule.splitlines() or [""])
+    out.append("  dépend de :")
+    vus = set()
+    tables = sorted(m["tables"])
+
+    def arbre(nom_m, prof):
+        t, nn, fo = idx[nom_m.lower()]
+        mes, cols, tabs = references(fo, idx, tables)
+        for c in cols:
+            out.append("    %s%s" % ("  " * prof, c))
+        for c in tabs:
+            out.append("    %stable %s" % ("  " * prof, c))
+        for x in mes:
+            if x.lower() in vus:
+                out.append("    %s[%s]  (déjà vue)" % ("  " * prof, x))
+                continue
+            vus.add(x.lower())
+            out.append("    %s[%s]" % ("  " * prof, x))
+            if prof < 8:
+                arbre(x, prof + 1)
+    vus.add(n.lower())
+    arbre(n, 0)
+    if len(out) and out[-1] == "  dépend de :":
+        out.append("    (aucun champ)")
+    utilisee = sorted("%s[%s]" % (t, x) for _, (t, x, fo) in idx.items()
+                      if n in references(fo, idx)[0])
+    out.append("  utilisée par %d mesure(s) : %s" % (len(utilisee), ", ".join(utilisee) or "—"))
+    vis = [(pg["nom"], v) for pg in r["pages"] for v in pg["visuels"] if "%s.%s" % (table, n) in v["mesures"]]
+    out.append("  montrée par %d visuel(s)%s" % (len(vis), " :" if vis else ""))
+    for page, v in vis:
+        out.append("    page « %s » · %s %s" % (page, v["type"], _nom_visuel(v, 30)))
     return "\n".join(out)
 
 
@@ -512,8 +766,9 @@ def texte_connexion(locales, fabric):
 
 # ── La commande ────────────────────────────────────────────────────────────────
 
-AIDE = ("harnais pbi carte [CHEMIN] [--page NOM] [--tout] [--json]\n"
+AIDE = ("harnais pbi carte [CHEMIN] [--page NOM] [--tout] [--donnees] [--json]\n"
         "harnais pbi cherche TEXTE [CHEMIN]\n"
+        "harnais pbi mesure NOM [CHEMIN]\n"
         "harnais pbi connexion [--retiens ESPACE MODELE] [--oublie]\n")
 
 
@@ -555,7 +810,8 @@ def main(args):
         page = option("--page")
         tout = "--tout" in reste
         js = "--json" in reste
-        reste = [a for a in reste if a not in ("--tout", "--json")]
+        donnees = "--donnees" in reste
+        reste = [a for a in reste if a not in ("--tout", "--json", "--donnees")]
         if page is None:
             sys.stderr.write("pbi carte : --page attend un nom\n")
             return 2
@@ -563,9 +819,13 @@ def main(args):
         if r is None:
             return 1
         if js:
-            _ecrit(json.dumps(r, ensure_ascii=False, indent=1))
+            j = carte_json(r, page[0] if page else None, donnees)
+            if j is None:
+                sys.stderr.write("pbi carte : %s\n" % _page_inconnue(r, page[0]))
+                return 1
+            _ecrit(json.dumps(j, ensure_ascii=False, indent=1))
         else:
-            _ecrit(texte_carte(r, page[0] if page else None, tout))
+            _ecrit(texte_carte(r, page[0] if page else None, tout, donnees))
         return 0
     if sous == "cherche":
         if not reste:
@@ -575,6 +835,15 @@ def main(args):
         if r is None:
             return 1
         _ecrit(texte_cherche(r, reste[0]))
+        return 0
+    if sous == "mesure":
+        if not reste:
+            sys.stderr.write("pbi mesure : laquelle ? (`harnais pbi mesure \"Nb Leads\"`)\n")
+            return 2
+        r = _un_rapport(reste[1] if len(reste) > 1 else ".")
+        if r is None:
+            return 1
+        _ecrit(texte_mesure(r, reste[0]))
         return 0
     if sous == "connexion":
         ret = option("--retiens", 2)

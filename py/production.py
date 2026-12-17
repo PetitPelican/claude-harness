@@ -59,12 +59,15 @@ import sys
 import time
 
 DUREE_DEFAUT = 15
-FINS = {"&&", "||", ";", "|", "&", "|&", ";;", "\n"}
+FINS = {"&&", "||", ";", "|", "&", "|&", ";;", "\n", "(", ")"}
 PUSH_AVEC_VALEUR = {"-o", "--push-option", "--repo", "--receive-pack", "--exec", "--signed"}
 PORTEUSES = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 ECRIT_GITHUB = re.compile(
     r"(?:-X\s*|--method[\s=]+|--request\s+)(?:POST|PUT|PATCH|DELETE)\b|\s-f\s|\s-F\s|\s--field\s|"
     r"--raw-field|--input\b|--data|\s-d\s", re.I)
+# Une fusion, ou une branche déplacée, par l'API : REST et GraphQL.
+FUSION_API = re.compile(r"/merges\b|/pulls/[^/\s]+/merge\b|\b(?:mergePullRequest|mergeBranch|updateRefs?|"
+                        r"enablePullRequestAutoMerge|enqueuePullRequest|createCommitOnBranch)\b")
 # Vercel CLI 65 : options qui portent une valeur (sa valeur n'est pas une sous-commande).
 VERCEL_AVEC_VALEUR = {"--cwd", "-Q", "--global-config", "-A", "--local-config", "-S", "--scope",
                       "-t", "--token", "-T", "--team", "-p", "--project", "--archive", "-b",
@@ -180,15 +183,55 @@ def valide(projet, duree):
 
 # ── la commande qui pousse ───────────────────────────────────────────────
 
-def _jetons(cmd):
+# Les signes du shell, un par un : `);` collés ne font pas UN signe, mais `>&` si.
+_SIGNES = re.compile(r"\n|;;|;|&&|&>+|\|\||\|&|[<>]+&?|&|\||[()]")
+_SANS_GUILLEMETS = re.compile(_SIGNES.pattern + r"|[^\s;&|()<>]+")
+_SUBSTITUTION = re.compile(r"\$\(([^()]*)\)")
+_SHELLS = {"bash", "sh", "zsh", "dash", "ksh"}
+
+
+def _jetons(cmd, profondeur=0):
+    """Les jetons de la ligne ; un retour à la ligne ferme la commande, comme un `;`.
+
+    Vérifié mauvais le 17/12/2026 : le retour à la ligne était lu comme une espace.
+    `git status` puis, ligne suivante, `git push origin main` ne faisait qu'une
+    commande, `git status` : ni ce garde ni celui des envois ne voyaient le push.
+    Même jour : `$(x); git push …` (signes collés), une apostrophe jamais fermée,
+    `sh -c '…'`, et une commande lancée entre guillemets (`"$(git push …)"`).
+    Entre guillemets un texte reste un texte ; après un `\\` la ligne continue.
+    """
     import shlex
+    cmd = cmd.replace("\r\n", "\n").replace("\\\n", " ")
     try:
-        lex = shlex.shlex(cmd, posix=True, punctuation_chars=True)
+        lex = shlex.shlex(cmd, posix=True, punctuation_chars="();<>|&\n")
+        lex.whitespace = " \t\r"
         lex.whitespace_split = True
         lex.commenters = ""
-        return list(lex)
+        bruts = list(lex)
     except ValueError:
-        return cmd.split()
+        # Guillemet jamais fermé (une apostrophe dans un texte joint) : on lit les signes seuls.
+        bruts = [m if _SIGNES.fullmatch(m) else m.strip("'\"") for m in _SANS_GUILLEMETS.findall(cmd)]
+    out, dedans = [], []
+    for k, t in enumerate(bruts):
+        if t and not t.strip("();<>|&\n"):
+            out.extend(_SIGNES.findall(t))
+            continue
+        if not re.search(r"\s", t):
+            # `` `git push` `` sans guillemets : l'accent grave ouvre ou ferme une commande.
+            nu = t.strip("`")
+            out.extend((["("] if t.startswith("`") else []) + ([nu] if nu else [])
+                       + ([")"] if t.endswith("`") and nu else []))
+            continue
+        out.append(t)
+        if k and bruts[k - 1] == "eval" or (k > 1 and re.match(r"-[a-z]*c$", bruts[k - 1])
+                                            and _programme(bruts[k - 2]) in _SHELLS):
+            dedans.append(t)
+        elif "<<" not in t:     # un texte joint dans une substitution n'est pas une commande
+            dedans.extend(_SUBSTITUTION.findall(t))
+    if profondeur < 3:
+        for d in dedans:
+            out.extend(["\n"] + _jetons(d, profondeur + 1))
+    return out
 
 
 def _resoudre(base, cible):
@@ -242,6 +285,23 @@ def _analyse_push(args, dossier, branches):
         if dst in branches:
             return "la destination `%s` est une branche de production" % dst
     return None
+
+
+def _sans_depot(mots):
+    """(les mots de `gh` sans `-R x` / `--repo x`, où qu'ils soient, et le dépôt nommé)."""
+    out, depot, j = [], "", 0
+    while j < len(mots):
+        m = mots[j]
+        if m in ("-R", "--repo"):
+            depot = mots[j + 1] if j + 1 < len(mots) else "$"
+            j += 2
+            continue
+        if m.startswith("--repo=") or (m.startswith("-R") and len(m) > 2):
+            depot = m[7:] if m.startswith("--repo=") else m[2:].lstrip("=")
+        else:
+            out.append(m)
+        j += 1
+    return out, depot
 
 
 def _programme(jeton):
@@ -346,14 +406,14 @@ def pousse_vers_la_production(cmd, base, branches, commandes=()):
                 if raison:
                     return raison
         elif prog == "gh":
-            mots = jetons[i + 1:fin]
+            mots = _sans_depot(jetons[i + 1:fin])[0]
             reste = " ".join(mots)
             if mots[:2] == ["pr", "merge"]:
                 return "`gh pr merge` fusionne une branche sans dire laquelle reçoit"
-            if mots[:1] == ["api"] and point.search(reste) and ECRIT_GITHUB.search(" " + reste + " "):
+            if mots[:1] == ["api"] and (point.search(reste) or FUSION_API.search(reste)) and ECRIT_GITHUB.search(" " + reste + " "):
                 return "`gh api` en écriture sur une branche de production"
         i = fin + 1 if fin < len(jetons) else fin
-    if branches and "api.github.com" in cmd and point.search(cmd) and ECRIT_GITHUB.search(" " + cmd + " "):
+    if branches and "api.github.com" in cmd and (point.search(cmd) or FUSION_API.search(cmd)) and ECRIT_GITHUB.search(" " + cmd + " "):
         return "l'API GitHub en écriture sur une branche de production"
     return None
 

@@ -90,6 +90,24 @@ class Push(unittest.TestCase):
         # le trou d'avant le 14/12 : `));` collé, le push lu comme un `git branch`
         self.attend("for b in $(git branch --format=%(refname:short)); do git push origin main; done")
 
+    def test_une_ligne_est_une_commande(self):
+        # Vérifié mauvais le 17/12/2026 : le retour à la ligne était lu comme une espace.
+        for cmd in ("git status\ngit push origin main", "git status\r\ngit push origin main",
+                    "git add x\ngit commit -m 'a\nb'\n\ngit push origin main\n",
+                    "git push origin feat;\ngit push origin main", "git push origin \\\n  main",
+                    "(git fetch)\ngit push origin main", "git checkout main\ngit merge feat",
+                    "gh pr view 3\ngh pr merge 3", "echo l'été\ngit push origin main"):
+            self.attend(cmd)
+        # TÉMOINS : le texte entre guillemets n'est pas une commande, une branche passe.
+        for cmd in ('git commit -m "a\ngit push origin main"', "git status\ngit push origin feat",
+                    "git push origin feat\necho main", "git checkout main\ngit checkout feat\ngit merge x"):
+            self.passe(cmd)
+
+    def test_une_variable_dans_deux_boucles_ne_plante_pas(self):
+        # 17/12/2026 : liste illisible puis liste en clair, le garde plantait.
+        self.attend('for b in $(ls); do echo $b; done; for b in x y; do git push origin "$b"; done')
+        self.passe('for b in x y; do echo $b; done; for b in z; do git push origin "$b"; done')
+
     def test_a_blanc_passe(self):
         for cmd in ("git push --dry-run origin main", "git push -n"):
             self.assertIsNone(envoi.a_envoyer(cmd, "/p", sur("main"), SANS_AMONT), cmd)
@@ -129,9 +147,58 @@ class Merge(unittest.TestCase):
         self.assertIsNone(envoi.a_envoyer("git merge-base main feat", "/p", sur("main")))
 
 
+class Developpement(unittest.TestCase):
+    """17/12/2026 (0.20.9) : libre sur ses branches, le clic pour entrer dans `dev`."""
+
+    def juge(self, cmd, branche="feat"):
+        return envoi.a_envoyer(cmd, "/p", sur(branche), SANS_AMONT)
+
+    def test_entrer_dans_dev_attend(self):
+        for cmd in ("git push origin dev", "git push origin HEAD:dev", "git push origin feat:refs/heads/dev",
+                    "git push origin :dev", "git checkout dev && git merge feat"):
+            self.assertIsNotNone(self.juge(cmd), cmd)
+        self.assertIsNotNone(self.juge("git push", "dev"))
+        self.assertIsNotNone(self.juge("git merge origin/feat", "dev"))
+        self.assertIsNotNone(self.juge("git merge origin/dev feat", "dev"))
+
+    def test_temoins_ses_branches_restent_libres(self):
+        for cmd in ("git push origin feat", "git push origin dev-feat", "git push origin dev/feat",
+                    "git merge origin/dev", "git merge dev"):
+            self.assertIsNone(self.juge(cmd), cmd)
+        self.assertIsNone(self.juge("git merge --ff-only origin/dev", "dev"))
+
+
 class GitHub(unittest.TestCase):
+    def fusion(self, cmd, cible="lot/parent"):
+        vus = []
+
+        def lue(dossier, demande, depot):
+            vus.append((dossier, demande, depot))
+            return cible
+        return envoi.a_envoyer(cmd, "/p", sur("feat"), cible_pr=lue), vus
+
+    def test_la_branche_qui_recoit_decide(self):
+        for cible in ("main", "master", "dev"):
+            self.assertIsNotNone(self.fusion("gh pr merge 12 --squash", cible)[0], cible)
+        self.assertIsNone(self.fusion("gh pr merge 12 --squash")[0])
+        # Illisible (hors ligne, demande inconnue) : le clic.
+        self.assertIn("ne se lit pas", self.fusion("gh pr merge 12", "")[0])
+
+    def test_la_bonne_demande_est_lue(self):
+        for cmd, attendu in (("gh pr merge 12 --squash", ("12", "")), ("gh pr merge -b 'x' 12", ("12", "")),
+                             ("gh pr merge", ("", "")), ("gh pr -R o/r merge 12", ("12", "o/r")),
+                             ("gh pr merge 12 --repo=o/r", ("12", "o/r")),
+                             ("git checkout lot && gh pr merge", ("lot", ""))):
+            self.assertEqual(self.fusion(cmd)[1][0][1:], attendu, cmd)
+
+    def test_dans_le_doute_le_clic(self):
+        for cmd in ('gh pr merge "$n"', "gh pr edit 3 --base main && gh pr merge 3", "GH_REPO=o/r gh pr merge 3",
+                    "for n in 1 2 3 4; do gh pr merge $n; done"):
+            self.assertIsNotNone(self.fusion(cmd)[0], cmd)
+        self.assertIsNone(self.fusion("for n in 1 2; do gh pr merge $n; done")[0])
+
     def test_gh(self):
-        self.assertIsNotNone(envoi.a_envoyer("gh pr merge 12 --squash", "/p", sur("feat")))
+        self.assertIsNotNone(envoi.a_envoyer("gh api graphql -f query='mutation{mergePullRequest(x)}'", "/p", sur("feat")))
         self.assertIsNotNone(envoi.a_envoyer("gh api -X PUT repos/o/r/pulls/3/merge", "/p", sur("feat")))
         self.assertIsNone(envoi.a_envoyer("gh pr view 12", "/p", sur("main")))
         self.assertIsNone(envoi.a_envoyer("gh api repos/o/r/pulls/3/merge", "/p", sur("main")))
@@ -205,7 +272,11 @@ class Libre(unittest.TestCase):
         self.assertIsNone(self.juge("git merge dev"))
         # TÉMOIN : une branche principale non déclarée attend toujours.
         self.assertIsNotNone(self.juge("git push origin master"))
-        self.assertIsNotNone(self.juge("gh pr merge 3"))
+
+    def test_une_branche_de_production_declaree_attend(self):
+        self.regles("production: live\n")
+        self.assertIsNotNone(self.juge("git push origin live"))
+        self.assertIsNone(self.juge("git push origin lot"))
 
     def test_temoins_le_clic_reste_ailleurs(self):
         self.regles("production: main\n")

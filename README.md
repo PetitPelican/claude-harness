@@ -199,22 +199,26 @@ vraiment à l'humain, sinon décider, le dire, et continuer. Un agent dont le
 métier est de questionner l'humain (un mentor, un entretien) en est exempté par
 `HARNAIS_QUESTIONS=libres` dans l'`env` de ses réglages.
 
-## Ce qui touche main attend le clic de l'humain
+## Ce qui entre dans dev ou dans main attend le clic de l'humain
 
-Décision du 24/11/2026, revue le 01/12/2026 (0.19.26) : un agent commite, et
-pousse ses branches de travail, sans rien demander ; ce qui touche la branche
-principale attend le clic de l'humain. Le garde des envois demande ce clic (une
-décision `ask`, jamais un refus) pour un `git push` qui vise `main` ou `master`
-— sous toutes ses formes, en Bash comme en PowerShell, sauf à blanc : refspec
-(`x:main`, `HEAD:main`, `refs/heads/main`, demande de revue `refs/for/main`,
-suppression), ou sans refspec la branche amont de la branche courante, ou à
-défaut la branche courante ; `--all` et `--mirror` aussi ; dans le doute
-(variable, tête détachée), le clic. Une boucle `for b in x y` sur des noms écrits
-en clair se juge nom par nom (0.20.5). Même chose pour un `git merge` dont la
-branche qui reçoit est `main` ou `master`, et pour `gh pr merge` ou une fusion
-par l'API GitHub. Les merges entre branches de travail et le push des seules
-étiquettes restent libres. Il ne dépend pas des réglages de chaque agent. Le
-garde de la Production juge en plus, et lui refuse sans laissez-passer.
+Décision du 24/11/2026, revue le 01/12/2026 (0.19.26) et le 17/12/2026 (0.20.9) :
+un agent commite, pousse et fusionne sur ses branches de travail sans rien
+demander ; ce qui entre dans la branche de développement principale ou dans la
+Production attend le clic de l'humain. Le garde des envois demande ce clic (une
+décision `ask`, jamais un refus) pour un `git push` qui vise `main`, `master`,
+`dev`, `develop`, `development` ou une branche déclarée en `production:` — sous
+toutes ses formes, en Bash comme en PowerShell, sauf à blanc : refspec (`x:main`,
+`HEAD:main`, `refs/heads/main`, demande de revue `refs/for/main`, suppression), ou
+sans refspec la branche amont de la branche courante, ou à défaut la branche
+courante ; `--all` et `--mirror` aussi ; dans le doute (variable, tête détachée),
+le clic. Une boucle `for b in x y` sur des noms écrits en clair se juge nom par
+nom (0.20.5). Même chose pour un `git merge` dont la branche qui reçoit est l'une
+d'elles (rattraper `dev` sur `origin/dev` n'en est pas un), pour `gh pr merge`
+selon la branche qui reçoit, demandée à GitHub (illisible : le clic), et pour
+toute fusion par l'API GitHub. Le push des seules étiquettes reste libre. Il ne
+dépend pas des réglages de chaque agent. Le garde de la Production juge en plus,
+et lui refuse sans laissez-passer. Chaque ligne d'une commande est jugée : avant
+la 0.20.9, la deuxième passait, ici comme au garde de la Production.
 
 ## Un agent bloqué le dit au guichet (0.20.5)
 
@@ -320,8 +324,9 @@ requêtes DAX, elles, ne se répètent presque pas d'une session à l'autre : pa
 bibliothèque de requêtes, une carte et une connexion.
 
 ```
-harnais pbi carte [CHEMIN] [--page NOM] [--tout] [--json]
+harnais pbi carte [CHEMIN] [--page NOM] [--tout] [--donnees] [--json]
 harnais pbi cherche TEXTE [CHEMIN]
+harnais pbi mesure NOM [CHEMIN]
 harnais pbi connexion [--retiens ESPACE MODELE] [--oublie]
 ```
 
@@ -329,9 +334,21 @@ harnais pbi connexion [--retiens ESPACE MODELE] [--oublie]
   visuels par type, les mesures montrées et les filtres ; le modèle relié (tables,
   mesures) lu dans ses fichiers TMDL. `--page` (nom affiché ou identifiant, même
   partiel) donne le détail visuel par visuel : type, titre, position, champ par
-  rôle, groupe, visuel caché, et le dossier à ouvrir pour le retoucher.
+  rôle, groupe, visuel caché, et le dossier à ouvrir pour le retoucher ; la liste
+  entière des mesures montrées. Un visuel sans titre prend, marqué `≈` (0.20.10),
+  le texte qui le désigne à l'écran : l'étiquette à sa gauche sur la même ligne
+  (un segment), sinon la zone de texte posée au-dessus ou dans son haut (une
+  carte), titre et sous-titre empilés lus ensemble ; une zone de texte montre son
+  texte. `--donnees` tait l'habillage (zones de texte, images, formes, boutons).
+  `--json` rend la même lecture en données, réduite par `--page` et `--donnees`.
 - **cherche** — où sert une mesure ou une colonne : les visuels (page et rôle),
-  les filtres, et les mesures du modèle qui la nomment dans leur formule.
+  les filtres, et les mesures du modèle qui la nomment dans leur formule ; à part,
+  les **mentions en texte** — le nom écrit en clair dans un titre, une zone de
+  texte ou un fichier TMDL hors des tables (cultures, perspectives…), à suivre
+  aussi pour un renommage.
+- **mesure** — la formule d'une mesure, l'arbre de ce dont elle dépend (mesures,
+  colonnes, et tables nommées seules comme dans `COUNTROWS(Posts)`), les mesures
+  qui l'utilisent et les visuels qui la montrent.
 - **connexion** — les Power BI Desktop ouverts sur le poste dont le moteur répond
   (port et fichier ouvert), la connexion Fabric retenue pour le projet
   (`.claude/powerbi.json` : un espace et un modèle, aucun secret), et l'appel exact
@@ -368,7 +385,7 @@ l'agent du projet) met en ligne sans laissez-passer, et le garde des envois ne
 demande plus le clic pour les branches déclarées. Chaque geste laisse une ligne
 `libre` au journal de la Production (`~/.claude/production/<projet>.log` :
 heure, agent, commande). Un autre agent reste refusé ; une branche principale
-non déclarée, `gh pr merge` et le doute attendent toujours le clic. Les règles ne
+non déclarée et le doute attendent toujours le clic. Les règles ne
 s'écrivent qu'à la demande de l'humain : il ouvre, lui seul.
 
 `production-commandes` nomme aussi un script quelconque : `deployer.sh` déclaré,
