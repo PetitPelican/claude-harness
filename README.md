@@ -218,7 +218,9 @@ selon la branche qui reçoit, demandée à GitHub (illisible : le clic), et pour
 toute fusion par l'API GitHub. Le push des seules étiquettes reste libre. Il ne
 dépend pas des réglages de chaque agent. Le garde de la Production juge en plus,
 et lui refuse sans laissez-passer. Chaque ligne d'une commande est jugée : avant
-la 0.20.9, la deuxième passait, ici comme au garde de la Production.
+la 0.20.9, la deuxième passait, ici comme au garde de la Production. Une redirection
+(`> $S/push.txt 2>&1`) n'est pas une branche : avant la 0.20.14, un fichier de
+sortie nommé par une variable faisait demander le clic.
 
 ## Un agent bloqué le dit au guichet (0.20.5)
 
