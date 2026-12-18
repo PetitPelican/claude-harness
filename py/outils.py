@@ -158,10 +158,18 @@ def fiche_de(dossier):
     """La fiche de profil que cite le `CLAUDE.md` du dossier (« Ton métier :
     `…/qa.md` »), ou None. Le chemin se lit depuis le dossier, ses parents, ou la
     maison."""
+    f = fiches_de(dossier)
+    return f[0] if f else None
+
+
+def fiches_de(dossier):
+    """Toutes les fiches de profil que cite le `CLAUDE.md` du dossier, dans
+    l'ordre, sans doublon (« Ton métier : `…/po.md` et `bi.md` »)."""
     try:
         texte = _lis(os.path.join(dossier, "CLAUDE.md"))
     except OSError:
-        return None
+        return []
+    vues = []
     bases, d = [], os.path.abspath(dossier)
     for _ in range(5):
         bases.append(d)
@@ -182,8 +190,11 @@ def fiche_de(dossier):
             except OSError:
                 continue
             if m and re.search(r"^profil\s*:", m.group(1), re.M):
-                return os.path.normpath(c)
-    return None
+                c = os.path.normpath(c)
+                if c not in vues:
+                    vues.append(c)
+                break
+    return vues
 
 
 # ── le projet ───────────────────────────────────────────────────────────────

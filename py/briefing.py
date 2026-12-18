@@ -997,6 +997,71 @@ def reponses(r, ancre):
         n, socle.chemin_affiche(r, d))
 
 
+_SF_TITRE = re.compile(r"^##\s+Quel savoir-faire pour quelle tâche\s*$")
+_QUAND = re.compile(r"^##\s+(Quand l'outil\b.+?)\s*$")
+_H2 = re.compile(r"^#{1,2}\s")
+
+
+def metier_de(texte):
+    """De la fiche d'un profil : `(lignes, quand)` — les lignes du tableau « quel
+    savoir-faire pour quelle tâche » en couples (tâche, savoir-faire), et les
+    sections « Quand l'outil … » en couples (titre, lignes du corps). Les autres
+    « Quand … » (celle de Designer fait 72 lignes) restent dans la fiche. Pure."""
+    lignes, quand = [], []
+    l = texte.replace("\r\n", "\n").split("\n")
+    i = 0
+    while i < len(l):
+        if _SF_TITRE.match(l[i]):
+            j = i + 1
+            while j < len(l) and not _H2.match(l[j]):
+                c = [x.strip() for x in l[j].strip().strip("|").split("|")]
+                if l[j].lstrip().startswith("|") and len(c) >= 2 and c[0] and \
+                        not set(c[0]) <= set("-: ") and c[0] != "la tâche":
+                    lignes.append((c[0], c[1]))
+                j += 1
+            i = j
+            continue
+        m = _QUAND.match(l[i])
+        if m:
+            j = i + 1
+            while j < len(l) and not _H2.match(l[j]):
+                j += 1
+            corps = l[i + 1:j]
+            while corps and not corps[0].strip():
+                corps.pop(0)
+            while corps and not corps[-1].strip():
+                corps.pop()
+            quand.append((m.group(1), corps))
+            i = j
+            continue
+        i += 1
+    return lignes, quand
+
+
+def lignes_metier(r):
+    """LE MÉTIER EN TÊTE (0.20.15). Le `CLAUDE.md` d'un agent cite sa fiche de
+    profil par son chemin ; rien ne la charge, l'agent ne la lit que s'il le
+    décide. Témoin du 18/12/2026 : une session neuve au profil BI, devant un
+    rapport Power BI, a ouvert six fichiers du rapport un à un sans lire sa
+    fiche, qui lui disait l'outil. Le briefing redit donc, de chaque fiche
+    citée, son tableau « quel savoir-faire pour quelle tâche » et ses sections
+    « Quand l'outil … » — le reste de la fiche se lit dans la fiche."""
+    import outils
+    out = []
+    for f in outils.fiches_de(r):
+        lignes, quand = metier_de(lis(f) or "")
+        if not lignes and not quand:
+            continue
+        out.append("métier : %s — avant une tâche de cette liste, ouvre le savoir-faire "
+                   "nommé (outil Skill) et suis-le :" % socle.chemin_affiche(r, f))
+        for tache, sf in lignes:
+            out.append("  %s → %s" % (tache, sf))
+        for titre, corps in quand:
+            out.append("%s :" % titre)
+            out.extend("  " + x if x.strip() else "" for x in corps)
+    return out
+
+
 def compose(r, projet, session):
     """Le briefing. `r` est le dossier de l'agent, `projet` celui qui porte le
     `.fact/` — le même en mono, `None` avant migration."""
@@ -1218,6 +1283,11 @@ def compose(r, projet, session):
         l.append("  %s le pourquoi de chaque choix, daté" % cale(d, 23))
     else:
         l.append("  .memory/decisions.md   le pourquoi de chaque choix, daté")
+
+    lm = lignes_metier(r)
+    if lm:
+        l.append("")
+        l.extend(lm)
 
     fichier, dr = droits(r)
     l.append("")
