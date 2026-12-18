@@ -209,6 +209,84 @@ class Essais(unittest.TestCase):
         self.assertIn("ABSENT", ligne("architecture.md"), "un fichier absent reste absent")
 
 
+FICHE_BI = """---
+profil: bi
+---
+
+# Profil BI
+
+## Ce que tu fais
+
+- des tableaux de bord
+
+## Quand la commande porte sur une donnée
+
+- une longue section qui reste dans la fiche
+
+## Quand l'outil de tableaux de bord est Power BI
+
+- **Lire un rapport** : `harnais pbi carte`.
+
+- **Pas quand** le projet n'a pas Power BI.
+
+## Quel savoir-faire pour quelle tâche
+
+Avant une tâche de cette liste, ouvre le savoir-faire nommé.
+
+| la tâche | le savoir-faire |
+|---|---|
+| écrire une requête | `sql-queries` |
+| construire ou changer un rapport Power BI | `powerbi-pilote` |
+
+# Annexe
+
+| hors tableau | ignoré |
+"""
+
+
+class Metier(unittest.TestCase):
+    """LE MÉTIER EN TÊTE (0.20.15) : le briefing redit, de la fiche citée par le
+    `CLAUDE.md`, le tableau des savoir-faire et les sections d'outil."""
+
+    def test_la_fiche_se_lit_en_tableau_et_sections_d_outil(self):
+        lignes, quand = briefing.metier_de(FICHE_BI.replace("\n", "\r\n"))
+        self.assertEqual(lignes, [("écrire une requête", "`sql-queries`"),
+                                  ("construire ou changer un rapport Power BI",
+                                   "`powerbi-pilote`")],
+                         "ni l'en-tête, ni le séparateur, ni un tableau d'une autre section")
+        self.assertEqual([t for t, _ in quand],
+                         ["Quand l'outil de tableaux de bord est Power BI"],
+                         "seules les sections d'outil : les autres « Quand » restent dans la fiche")
+        self.assertEqual(quand[0][1], ["- **Lire un rapport** : `harnais pbi carte`.", "",
+                                       "- **Pas quand** le projet n'a pas Power BI."],
+                         "le corps sans ses lignes vides de bord")
+        self.assertEqual(briefing.metier_de("# rien\n\ndu texte\n"), ([], []))
+
+    def test_le_briefing_redit_la_fiche_citee(self):
+        t = tempfile.mkdtemp(prefix="harnais-metier-")
+        self.addCleanup(shutil.rmtree, t, True)
+        _ecrire(os.path.join(t, "profils", "bi.md"), FICHE_BI)
+        _ecrire(os.path.join(t, "profils", "nu.md"), "---\nprofil: nu\n---\n\n# Nu\n")
+        a = os.path.join(t, "Agent")
+        _ecrire(os.path.join(a, "CLAUDE.md"),
+                "# Agent\n\nTon métier : `../profils/nu.md` et `../profils/bi.md`.\n")
+        l = briefing.lignes_metier(a)
+        self.assertEqual(len([x for x in l if x.startswith("métier : ")]), 1,
+                         "une fiche sans tableau ni section d'outil ne dit rien")
+        self.assertIn("bi.md", l[0])
+        self.assertIn("outil Skill", l[0])
+        self.assertIn("  construire ou changer un rapport Power BI → `powerbi-pilote`", l)
+        self.assertIn("Quand l'outil de tableaux de bord est Power BI :", l)
+        self.assertIn("  - **Lire un rapport** : `harnais pbi carte`.", l)
+        self.assertNotIn("longue section", "\n".join(l))
+        self.assertIn("construire ou changer un rapport Power BI → `powerbi-pilote`",
+                      briefing.compose(a, None, None), "la ligne arrive dans le briefing")
+        nu = os.path.join(t, "Nu")
+        _ecrire(os.path.join(nu, "CLAUDE.md"), "# Nu\n\nPas de fiche.\n")
+        self.assertEqual(briefing.lignes_metier(nu), [])
+        self.assertNotIn("métier : ", briefing.compose(nu, None, None))
+
+
 class SousAgents(unittest.TestCase):
     """Le briefing dit le modèle des sous-agents selon le forfait (04/12/2026)."""
 

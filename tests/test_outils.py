@@ -110,9 +110,21 @@ class Fiche(Atelier):
         self.ecris(os.path.join(d, "CLAUDE.md"), "Ton métier : `~/profils/qa.md`.\n")
         self.assertEqual(outils.fiche_de(d), os.path.join(self.profils, "qa.md"))
 
+    def test_plusieurs_fiches_dans_l_ordre_sans_doublon(self):
+        """0.20.15 : le briefing redit TOUTES les fiches citées, pas la première seule."""
+        d = os.path.join(self.t, "Double")
+        os.makedirs(d)
+        self.ecris(os.path.join(d, "CLAUDE.md"),
+                   "Ton métier : `~/profils/qa.md` et `~/profils/ops.md`.\n"
+                   "Rappel : `~/profils/qa.md`, et `docs/decisions.md`.\n")
+        self.assertEqual(outils.fiches_de(d), [os.path.join(self.profils, "qa.md"),
+                                               os.path.join(self.profils, "ops.md")])
+        self.assertEqual(outils.fiche_de(d), os.path.join(self.profils, "qa.md"))
+
     def test_sans_fiche(self):
         d = os.path.join(self.t, "Nu")
         os.makedirs(d)
+        self.assertEqual(outils.fiches_de(d), [])
         self.assertIsNone(outils.fiche_de(d))
         self.ecris(os.path.join(d, "CLAUDE.md"), "Voir `docs/decisions.md`.\n")
         self.assertIsNone(outils.fiche_de(d))

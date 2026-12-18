@@ -472,6 +472,19 @@ l'ouvre par `en-plus`, et `--force` passe outre. Un type que le projet ne
 nomme pas est signalé, jamais deviné. Le gain affiché est un plafond, pas une
 mesure.
 
+## Le métier en tête (0.20.15)
+
+La fiche de profil est citée par le CLAUDE.md de l'agent (« Ton métier :
+`…/bi.md` »), mais rien ne la charge : l'agent ne la lit que s'il le décide.
+Témoin du 18/12/2026 : une session neuve au profil BI, devant un rapport Power BI,
+a ouvert six fichiers du rapport un à un sans lire sa fiche, qui lui nommait
+l'outil.
+
+Le briefing redit donc, de chaque fiche citée, deux choses seulement : le tableau
+« Quel savoir-faire pour quelle tâche » (une ligne par tâche, `tâche → savoir-faire`)
+et les sections `## Quand l'outil …` (l'usage d'un outil selon le projet). Le reste
+de la fiche se lit dans la fiche. Une fiche qui n'a ni l'un ni l'autre ne dit rien.
+
 ## Le harnais sous Antigravity (agents Gemini)
 
 Décision du 07/12/2026 (0.20.0) : le même paquet garde un agent Gemini lancé
