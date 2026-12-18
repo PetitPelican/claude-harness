@@ -103,6 +103,21 @@ class Push(unittest.TestCase):
                     "git push origin feat\necho main", "git checkout main\ngit checkout feat\ngit merge x"):
             self.passe(cmd)
 
+    def test_une_redirection_n_est_pas_une_branche(self):
+        """18/12/2026 : DA arrêté devant la fenêtre du doute pour
+        `git push -u origin da/x > $S/push.txt 2>&1` : le fichier de sortie,
+        nommé par une variable, était lu comme la branche visée."""
+        for cmd in ("git push -u origin da/x > $S/push.txt 2>&1",
+                    "git push origin da/x >$S/p 2> $E", "git push origin da/x &> $S/p",
+                    "git push origin da/x 2>>$S/p", "git push origin da/x < $IN",
+                    'R=0; [ $R = 0 ] && { git push -u origin da/x > $S/p.txt 2>&1; echo $?; }'):
+            self.passe(cmd)
+        # témoins : la redirection ne rachète ni une branche principale ni une variable
+        for cmd in ("git push origin main > $S/p 2>&1", "git push origin dev &> $S/p",
+                    "git push origin $B > $S/p", "git push > $S/p origin main",
+                    "git push origin da/x main 2>$E"):
+            self.attend(cmd)
+
     def test_une_variable_dans_deux_boucles_ne_plante_pas(self):
         # 17/12/2026 : liste illisible puis liste en clair, le garde plantait.
         self.attend('for b in $(ls); do echo $b; done; for b in x y; do git push origin "$b"; done')

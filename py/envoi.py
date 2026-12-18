@@ -232,6 +232,28 @@ def _push_principal(args, dossier, courante, amont, prise, principales=PRINCIPAL
     return None
 
 
+# 18/12/2026 : `git push -u origin da/x > $S/push.txt 2>&1` arrêtait DA. Le fichier
+# de sortie, nommé par une variable, était lu comme la branche visée. Une redirection
+# et sa cible ne sont pas des arguments de git ; le numéro collé devant (`2>`) non plus.
+REDIRECTIONS = {">", ">>", "<", "<<", "<<<", ">&", "<&", "&>", "&>>", ">|", "<>"}
+
+
+def _sans_redirections(args):
+    """Les arguments sans les redirections ni leur cible."""
+    reste, j = [], 0
+    while j < len(args):
+        a = args[j]
+        if a in REDIRECTIONS:
+            j += 2
+            continue
+        if a.isdigit() and j + 1 < len(args) and args[j + 1] in REDIRECTIONS:
+            j += 1
+            continue
+        reste.append(a)
+        j += 1
+    return reste
+
+
 _LITTERAL = re.compile(r"^[A-Za-z0-9._/@+:-]+$")
 
 
@@ -302,7 +324,7 @@ def a_envoyer(cmd, base, courante=_courante, amont=_amont, principales=PRINCIPAL
         prog = P._programme(jetons[tete]) if tete < fin else ""
         if prog == "git":
             dossier, k, verbe = _verbe(jetons, tete + 1, fin, cwd)
-            args = jetons[k + 1:fin]
+            args = _sans_redirections(jetons[k + 1:fin])
             if verbe == "push":
                 if not ({"--dry-run", "-n"} & set(args)):
                     cle = os.path.normcase(dossier)
