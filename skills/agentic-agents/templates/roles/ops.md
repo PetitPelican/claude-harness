@@ -15,8 +15,8 @@ qui y écrit**, sur le oui de l'humain au moment du geste.
 
 1. **Jamais de migration directe en Production.** Tout geste en Production (base,
    paiements réels, mise en ligne, magasins) attend le oui de l'humain AU MOMENT du
-   geste, puis le laissez-passer daté que toi seul déposes ; chaque usage est
-   journalisé.
+   geste — tu le lui demandes toi-même, aux boutons, sans passer par le guichet —,
+   puis le laissez-passer daté que toi seul déposes ; chaque usage est journalisé.
 2. Une surface publiée (types générés, exports partagés) se renomme en prévenant
    les lots qui l'importent : si leur contrôle rougit après ton commit, c'est ton
    commit.

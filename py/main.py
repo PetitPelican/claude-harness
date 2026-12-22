@@ -54,6 +54,7 @@ TABLE = {
     "laissez-passer-lot": ("sous_agent", "laissez_passer", "code"),
     "ouverture":     ("ouverture", "main", "stdin"),
     "questions":     ("questions", "main", "stdin"),
+    "accuse":        ("accuse", "main", "stdin"),
     "envoi":         ("envoi", "main", "stdin"),
     "rafale":        ("rafale", "main", "stdin"),
     "blocage":       ("blocage", "main", "stdin"),
@@ -79,7 +80,8 @@ TABLE = {
     "demenage":      ("demenage", "main", "code"),
     "bascule":       ("bascule", "main", "code"),
     "versions":      ("versions", "main", "code"),
-    "mesure":        ("mesure", "main", "code"),
+    "verifie":       ("verifie", "main", "code"),
+    "mesure":       ("mesure", "main", "code"),
     "demandes":      ("demandes", "main", "code"),
     "savoir-faire":  ("savoir_faire", "main", "code"),
     "faits":         ("faits", "main", "code"),
@@ -187,11 +189,15 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
                session, on lui écrit ; on ne lui en ouvre pas une seconde (0.19.10)
   questions    PreToolUse/AskUserQuestion — une question sans `Motif → …` de la liste
                fermée ne part pas : l'agent décide seul (0.19.17)
+  accuse       PreToolUse/SendMessage, send_message — un message à un agent qui n'est qu'un
+               accusé de réception ne part pas : il coûte deux tours (0.21.2)
   envoi        PreToolUse/Bash, PowerShell — un push, ou un merge vers la branche
                principale, attend le clic de l'humain ; le commit reste libre (0.19.18)
   blocage      Notification — une fenêtre de confirmation qui attend : une ligne à l'agent
                nommé par HARNAIS_GUICHET, s'il veille (0.20.5)
   versions   la version du harnais chargée par chaque agent à son démarrage
+  verifie      [versions|marche] [--json] — une vérification de la liste du CTO, résultat
+               daté dans ~/.claude/verifications/ (forme commune avec HUD) (0.21.3)
   relecture    lance le juge sur les demandes en attente
   relis        [--base REF] [-- CHEMIN…] — relecture du code à contexte neuf : le contrôle
                de l'étape « Contre-expertise » des parcours de code (0 = CONFIRME)

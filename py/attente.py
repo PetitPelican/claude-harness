@@ -1536,6 +1536,29 @@ def questions_en_clair(message):
     return out
 
 
+# L'ÉQUIPE À GUICHET (relevé du CTO, 22/12/2026). `HARNAIS_GUICHET` nomme le pair qui
+# reçoit les questions de l'équipe (QA). Les autres membres lui posent les leurs, par
+# message ; seul le oui de Production va à l'humain, aux boutons, au moment du geste.
+PRODUCTION = _re(r"(?i)\bprod(?:uction)?\b|\ben ligne\b")
+
+
+def guichet_de(data):
+    """Le guichet de l'équipe quand l'agent qui finit ce tour en est un MEMBRE, sinon None."""
+    guichet = (os.environ.get("HARNAIS_GUICHET") or "").strip()
+    if not guichet:
+        return None
+    depart = os.environ.get("CLAUDE_PROJECT_DIR") or (
+        data.get("cwd") if isinstance(data, dict) else "") or os.getcwd()
+    try:
+        import production as P
+        agent = P.agent_appelant(depart)
+    except Exception:
+        return None
+    if not agent or agent.lower() == guichet.lower():
+        return None
+    return guichet
+
+
 def point_d_entree(data):
     """Comment la session a été lancée, lu dans son journal : `cli` (quelqu'un
     devant, ou branché à distance), `sdk-cli` (relancée sans personne). Le
@@ -2017,14 +2040,20 @@ def main(entree):
             liste = "\n".join("  ✗ %s" % t for t in a_taper[:3])
             sortie(2, MSG_B17.format(liste), "B17-commande", str(len(a_taper)))
         # Au même endroit, et pour la même raison : ce que le commanditaire lit.
+        guichet = guichet_de(data)
         annonces = annonces_sans_question(dernier_message(data))
         if annonces:
+            if guichet:
+                sortie(2, MSG_B18_GUICHET.format(annonces[0], guichet), "B18-annonce", str(len(annonces)))
             sortie(2, MSG_B18.format(annonces[0]), "B18-annonce", str(len(annonces)))
         # Les boutons OBLIGATOIRES là où quelqu'un peut répondre : une session
-        # lancée sans personne (`sdk-*`) ou d'origine inconnue garde le clair.
+        # lancée sans personne (`sdk-*`) ou d'origine inconnue garde le clair. Un
+        # membre d'une équipe à guichet pose au guichet, sauf le oui de Production.
         entree = point_d_entree(data)
         if entree and not entree.startswith("sdk"):
             en_clair = questions_en_clair(dernier_message(data))
+            if en_clair and guichet and not PRODUCTION.search(dernier_message(data) or ""):
+                en_clair = []
             if en_clair:
                 sortie(2, MSG_B19.format(en_clair[0]), "B19-boutons", str(len(en_clair)))
     # LE MÊME ENDROIT RAPPELLE QUE LE MODE AUTO A REFUSÉ UN GESTE : le hook de
@@ -2801,6 +2830,20 @@ MSG_B18 = (
     "Si elle ne lui revient pas (aucun motif : irréversible, production, argent, données, hors du poste, cap, périmètre), décide toi-même, note l'hypothèse dans les décisions, et retire la phrase.\n"
     "\n"
     "Si les boutons te manquent, écris la question en entier dans ton message, voies numérotées comprises — jamais « ta réponse est attendue » seule.\n"
+    "\n"
+    "Je ne te le redemande pas une seconde fois : c'est un avertissement, pas un blocage permanent."
+)
+
+MSG_B18_GUICHET = (
+    "attente : ton message annonce qu'une décision est attendue, sans la poser : « {0} ».\n"
+    "\n"
+    "Dans ton équipe, les questions vont au guichet ({1}) : pose-la-lui par message, question "
+    "fermée, voies numérotées, ce que chacune déclenche, `motif → …` — et note-la `@{1}` dans ta "
+    "todo. Une seule exception : le oui de Production, que tu demandes toi-même à l'humain, aux "
+    "boutons de l'app (AskUserQuestion), au moment du geste.\n"
+    "\n"
+    "Si la décision est à toi (aucun motif : irréversible, production, argent, données, hors du "
+    "poste, cap, périmètre), décide, note l'hypothèse dans les décisions, et retire la phrase.\n"
     "\n"
     "Je ne te le redemande pas une seconde fois : c'est un avertissement, pas un blocage permanent."
 )

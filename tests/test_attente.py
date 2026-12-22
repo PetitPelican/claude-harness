@@ -648,6 +648,7 @@ class EssaisB17(unittest.TestCase):
                "CLAUDE_PLUGIN_DATA": self.donnees, "HARNAIS_RELECTURE_SIMULEE": "aucun",
                "LANG": "C.UTF-8"}
         env = dict(env_windows.essentiel(), **env)
+        env.update(getattr(self, "env_plus", {}))
         r = subprocess.run([sys.executable, os.path.join(self.RACINE, "py", "main.py"), sous],
                            cwd=self.p, env=env, input=json.dumps(donnees).encode("utf-8"),
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -867,6 +868,57 @@ class EssaisMotif(unittest.TestCase):
         rc, err = self.tour_avec("- [ ] !haut @user Les restes de l'ancien outil sont toujours là.\n", "Point fait.")
         self.assertEqual(rc, 2, err)
         self.assertIn("CONSTATS", err)
+
+
+class EssaisGuichet(unittest.TestCase):
+    """22/12/2026, relevé du CTO sur les équipes QA / PO / OPS : dans une équipe à
+    guichet (`HARNAIS_GUICHET`), PO et OPS posent leurs questions au guichet (QA), par
+    message — sauf le oui de Production, qu'ils demandent eux-mêmes à l'humain, aux
+    boutons. B18 et B19 les renvoyaient tous aux boutons de l'humain."""
+
+    RACINE = EssaisB17.RACINE
+    setUp, appelle = EssaisB17.setUp, EssaisB17.appelle
+    journal_de_session, fin_de_tour_dans = EssaisMotif.journal_de_session, EssaisMotif.fin_de_tour_dans
+    fin_de_tour = EssaisB17.fin_de_tour
+
+    QUESTION = "Je garde l'ancien découpage des lots ?\n1. oui, on garde\n2. non, on refait\n"
+    PROD = "Je mets la base en ligne en Production ?\n1. oui, maintenant\n2. pas encore\n"
+
+    def test_un_membre_pose_ses_questions_au_guichet(self):
+        self.env_plus = {"HARNAIS_GUICHET": "QA"}
+        cli = self.journal_de_session("cli")
+        rc, err = self.fin_de_tour_dans(self.QUESTION, cli, session="g1")
+        self.assertEqual((rc, err), (0, ""))
+
+    def test_le_oui_de_production_reste_aux_boutons_de_l_humain(self):
+        self.env_plus = {"HARNAIS_GUICHET": "QA"}
+        rc, err = self.fin_de_tour_dans(self.PROD, self.journal_de_session("cli"), session="g2")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("AskUserQuestion", err)
+
+    def test_le_guichet_lui_meme_pose_aux_boutons(self):
+        """TÉMOIN : l'agent qui EST le guichet (ici, le projet s'appelle « projet »)."""
+        self.env_plus = {"HARNAIS_GUICHET": "projet"}
+        rc, err = self.fin_de_tour_dans(self.QUESTION, self.journal_de_session("cli"), session="g3")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("AskUserQuestion", err)
+
+    def test_sans_guichet_rien_ne_change(self):
+        """TÉMOIN : un agent seul, sans réglage."""
+        rc, err = self.fin_de_tour_dans(self.QUESTION, self.journal_de_session("cli"), session="g4")
+        self.assertEqual(rc, 2, err)
+
+    def test_une_annonce_d_un_membre_est_renvoyee_vers_le_guichet(self):
+        self.env_plus = {"HARNAIS_GUICHET": "QA"}
+        rc, err = self.fin_de_tour("Point fait. Le plan de chantier attend toujours ta validation.", session="g5")
+        self.assertEqual(rc, 2, err)
+        self.assertIn("au guichet (QA)", err)
+        self.assertIn("Production", err)
+        # TÉMOIN : sans guichet, le message d'avant.
+        self.env_plus = {}
+        rc, err = self.fin_de_tour("Point fait. Le plan de chantier attend toujours ta validation.", session="g6")
+        self.assertEqual(rc, 2, err)
+        self.assertNotIn("au guichet", err)
 
 
 class EssaisPurge(unittest.TestCase):

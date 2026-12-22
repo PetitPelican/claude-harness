@@ -472,6 +472,30 @@ l'ouvre par `en-plus`, et `--force` passe outre. Un type que le projet ne
 nomme pas est signalé, jamais deviné. Le gain affiché est un plafond, pas une
 mesure.
 
+## Écrire, pas parler (0.21.3)
+
+Dans une équipe, un message à un autre agent le réveille pour un tour complet ; un
+accusé de réception en coûte deux et n'apporte rien.
+
+- **La garde des accusés** refuse, au moment de l'envoi, un message qui n'est qu'un
+  accusé (« Merci, bien reçu », « OK, c'est noté ») et dit où écrire à la place :
+  le carnet, la todo, un fichier partagé. Tout le reste passe : une action, une
+  question, un fait qui change quelque chose. Un accusé envoyé « pour info » par une
+  application de suivi (`information: true` : il attend le tour suivant du
+  destinataire sans en ouvrir un) passe aussi.
+- **L'équipe à guichet** (`HARNAIS_GUICHET`) : un membre pose ses questions au
+  guichet, par message ; seul le oui de la Production va à l'humain, aux boutons.
+  Les gardes de fin de tour ne le renvoient plus aux boutons pour le reste.
+- **Le gabarit d'équipe** dit la règle : un message ne part que pour une action
+  ou une question qui bloque ; le guichet lit l'avancement au lieu de le
+  demander ; tâche finie, conversation close.
+- **`harnais verifie [versions|marche] [--json]`** : une vérification du harnais,
+  un résultat daté dans `~/.claude/verifications/` (le dernier, plus un
+  historique), dans une forme commune qu'une application de suivi affiche telle
+  quelle : état (bon, mauvais, pas mesuré), date, versions, écarts (agent,
+  constat, geste, destinataire). Aucun modèle, aucun envoi, aucun texte de
+  conversation.
+
 ## Les gardes ne se contournent plus par PowerShell (0.21.2)
 
 Deux audits du 22/12 ont mesuré qu'une lecture de secret passait par l'outil

@@ -1,5 +1,5 @@
-controles: verdict du 2026-12-22 14:07
-source: py=25dff269748824d287a7cd4f50c65cbc0f145c87 hooks=020591a2127efb43090f7a1b0d09d049a239c0e4 skills=0edc3c3035bee18c84ff8af370bab45f51672e90
+controles: verdict du 2026-12-22 14:47
+source: py=cd7442a2d9d6d17619a99b55f053e74f4f248803 hooks=f66e268ca94dcabd4d158c57d7d37b5adccea6d5 skills=cc1eb563dc77cc4eb64f9e6b11fd813edbd1a87d
 ecarts: 0 sur 28
 pas mesures sur ce poste: 3 controle(s), 8 garantie(s)
 binaire livre: OK
@@ -36,5 +36,5 @@ temoins du lanceur: OK
     pas mesuré ici : toujours rien vers les Rappels — aucun appel journalisé, mais le piège est aveugle sur ce système
     pas mesuré ici : …et sans le réglage non plus, rien vers les Rappels — aucun appel journalisé, mais le piège est aveugle sur ce système
     pas mesuré ici : 7 témoin — la 0.12.6 (macOS arm64) ne s'exécute pas sur ce système
-- OK         doc et code · témoin : 239 citation(s), 26 compétence(s), 35 chemin(s) relevés, 20 gardes, 7 questions, 0 écart(s)
+- OK         doc et code · témoin : 241 citation(s), 26 compétence(s), 35 chemin(s) relevés, 20 gardes, 7 questions, 0 écart(s)
 - PAS MESURÉ garde du coffre · Doppler n'est pas installé sur ce poste — aucune commande n'a été jouée.

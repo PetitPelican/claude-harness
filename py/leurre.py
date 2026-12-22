@@ -195,6 +195,11 @@ CAS = [
     ("questions", "PreToolUse", "AskUserQuestion", _projet_nu,
      _pre("AskUserQuestion", _question("Quel nom pour la branche ?")),
      _pre("AskUserQuestion", _question("Je publie ? Motif → production")), "Motif"),
+    # Relevé du CTO (22/12) : un accusé de réception entre agents coûte deux tours.
+    ("accuse", "PreToolUse", "mcp__cockpit__send_message", _projet_nu,
+     _pre("mcp__cockpit__send_message", {"to": "QA", "message": "Merci, bien reçu."}),
+     _pre("mcp__cockpit__send_message", {"to": "QA", "message": "Relance la recette du lot 3."}),
+     "accusé de réception"),
     ("reponse-muette", "PreToolUse", "AskUserQuestion", _transcriptions,
      _pre("AskUserQuestion", _question("Je publie ? Motif → production"),
           transcript_path=lambda c: os.path.join(c, "muette.jsonl")),

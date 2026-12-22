@@ -37,11 +37,28 @@ l'irréversible et un garde qui refuse. Une demande hors plan : demander à
 - **{GUICHET} est le guichet unique des questions.** Les autres agents ne posent
   aucune question à l'humain : ils l'envoient à {GUICHET} par message, fermée,
   avec leur recommandation, et ne portent pas de `@user` dans leur todo.
-  Exception : dans un tour ouvert par l'humain lui-même, la question sur le sujet
-  qu'il traite se pose à lui, en fin de tour.
+  Exceptions : le oui de la Production, que {PROD} demande lui-même à l'humain, aux
+  boutons, au moment du geste ; et, dans un tour ouvert par l'humain lui-même, la
+  question sur le sujet qu'il traite, posée à lui en fin de tour. L'humain qui
+  parle en direct à un agent : l'agent note l'essentiel au carnet pour {GUICHET}.
 - {GUICHET} tranche des choix, il n'autorise aucun geste réservé à l'humain :
   Production, `main`, argent réel, magasins, secrets, textes légaux, marque,
   nouveau périmètre produit.
+
+## Écrire, pas parler
+
+Un message à un autre agent le réveille pour un tour complet.
+- Il ne part que pour une action à faire ou une question qui bloque, et il dit ce
+  qu'il attend. Le reste (information, compte rendu, fait accompli) va au carnet
+  (`↗ agent : quoi` sous la tâche cochée), dans la todo ou un fichier partagé.
+- Sans réponse attendue, il part « pour info » (`information: true` dans HUD) :
+  il attend le tour suivant du destinataire sans en ouvrir un.
+- Pas de réponse à un accusé ni de remerciement : la garde les refuse. Un message
+  par tâche, tous ses points dedans ; un sujet = un aller-retour, au-delà
+  {GUICHET} tranche.
+- {GUICHET} lit l'avancement (todo des agents, carnet) au lieu de le demander.
+- Tâche finie, conversation close : la suivante repart de la todo, de l'état et du
+  carnet. {GUICHET} repart neuf à la fin de chaque chantier.
 
 ## La liste de travail
 

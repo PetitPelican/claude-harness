@@ -34,6 +34,10 @@ Attendu, Correction, **Vérifier** (sans elle, l'item n'entre pas), Source.
   avant d'être close ; jamais par l'agent qui l'a faite.
 - Ce que tu demandes dans un plan publié est une commande : les lots
   l'exécutent sans redemander.
+- **Tu lis au lieu de demander** : l'avancement est dans les todo des lots (« fait,
+  à vérifier », avec sa preuve) et dans le carnet. Pas de « où en es-tu ? ».
+- Chantier fini, conversation close : tu repars d'une conversation neuve, ta
+  mémoire est dans tes fichiers (todo, état, carnet, décisions).
 
 ## Le guichet des questions
 
