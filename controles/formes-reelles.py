@@ -25,15 +25,37 @@ import json, pathlib, subprocess, sys
 import os
 
 HOME = pathlib.Path.home()
-ATELIER = HOME / "Agentic"
+
+
+def atelier():
+    """L'ATELIER JUGÉ — la même source que le paquet, pas une adresse d'un poste.
+
+    `harnais equipe-vue` prend `--racine`, et à défaut `~/Agentic`, la maison
+    lue dans HOME puis USERPROFILE (`py/atelier.py`, `developpe`). Ce contrôle
+    portait `~/Agentic` en dur : sur un poste dont l'atelier vit ailleurs, il
+    tombait sur un dossier absent (mesuré le 20/12/2026). Un contrôle ne prend
+    pas d'option : la racine explicite passe donc par `HARNAIS_ATELIER`, et le
+    défaut reste celui du paquet."""
+    brut = os.environ.get("HARNAIS_ATELIER")
+    if brut:
+        return pathlib.Path(brut)
+    maison = os.environ.get("HOME") or os.environ.get("USERPROFILE") or str(HOME)
+    return pathlib.Path(maison) / "Agentic"
+
+
+ATELIER = atelier()
 DEPOT = pathlib.Path(__file__).resolve().parent.parent
 H = pathlib.Path(os.environ.get("HARNAIS_BIN") or DEPOT / "bin" / "harnais")
+# `bin/harnais` est un script sh, que Windows ne lance pas seul (WinError 193) ;
+# un relais désigné par HARNAIS_BIN, lui, se lance tel quel.
+APPEL = (["sh", str(H)] if os.name == "nt" and not os.environ.get("HARNAIS_BIN")
+         else [str(H)])
 
 G, J, R, D, B, X = "\033[32m", "\033[33m", "\033[31m", "\033[2m", "\033[1m", "\033[0m"
 
 
 def resolution(p):
-    r = subprocess.run([str(H), "resolution", str(p)],
+    r = subprocess.run(APPEL + ["resolution", str(p)],
                        capture_output=True, text=True, timeout=10)
     if r.returncode != 0 or not r.stdout.strip():
         return None
@@ -95,6 +117,12 @@ def main():
                       % (R, quoi, "n'a rien vu" if doit_crier else "crie sur un arbre sain", X))
                 return 2
 
+    # UN ATELIER ABSENT N'EST NI BON NI MAUVAIS : les témoins ci-dessus ont
+    # prouvé le juge, mais aucun projet réel n'a été jugé — code 77.
+    if not ATELIER.is_dir():
+        print("PAS MESURÉ : aucun atelier à %s sur ce poste — le désigner par "
+              "HARNAIS_ATELIER" % ATELIER)
+        return 77
     projets = sorted([d for d in ATELIER.iterdir()
                       if d.is_dir() and not d.name.startswith(".")])
     if not projets:

@@ -57,3 +57,23 @@ def construis(x, agents=("OPS", "PO"), code=True):
         for a in agents[1:]:
             _git(principal, "worktree", "add", "-q", "-b", a.lower(), j(x, "agents", a, "code"))
     return x
+
+
+def code_d_un_depot_nu(d, x, agents=("OPS", "PO")):
+    """Le code de chaque agent : un arbre de travail d'un dépôt NU rangé HORS du
+    projet, dans `d/depots/` — la forme de quatre équipes réelles sur cinq
+    (mesuré le 20/12/2026). Il n'y a alors AUCUN checkout principal, et tout ce
+    qui demandait « la racine du dépôt » depuis `code/` recevait « pas un dépôt »."""
+    nom = os.path.basename(x)
+    source = os.path.join(d, "source-" + nom)
+    os.makedirs(source)
+    _git(source, "init", "-q", "-b", "main")
+    _ecris(os.path.join(source, "apps", "app.ts"), "export {}\n")
+    _git(source, "add", "-A")
+    _git(source, "commit", "-q", "-m", "code")
+    nu = os.path.join(d, "depots", nom + ".git")
+    os.makedirs(os.path.dirname(nu), exist_ok=True)
+    _git(d, "clone", "-q", "--bare", source, nu)
+    for a in agents:
+        _git(nu, "worktree", "add", "-q", "-b", a.lower(), os.path.join(x, "agents", a, "code"))
+    return nu

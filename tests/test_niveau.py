@@ -238,9 +238,11 @@ class EnPlace(Base):
         git(p, "commit", "-qm", "c")
         rc, out = lance([p, "--apply", "--agents-arretes"])
         self.assertEqual(rc, 0, out)
-        for f in ("fact/base.md", "fact/stack.md", "fact/rules.md", "fact/architecture.md",
-                  "fact/workflow.md", "mind/state.md", "mind/todo.md"):
+        for f in ("fact/base.md", "mind/state.md", "mind/todo.md"):
             self.assertTrue(os.path.isfile(os.path.join(p, "brain", f)), f)
+        for f in ("fact/stack.md", "fact/rules.md", "fact/architecture.md", "fact/workflow.md"):
+            self.assertFalse(os.path.exists(os.path.join(p, "brain", f)),
+                             "lot 3.1 : %s posé en gabarit" % f)
         self.assertEqual(lis(os.path.join(p, "brain/fact/base.md")), "---\ncap: x\n---\n")
         self.assertFalse(os.path.exists(os.path.join(p, ".fact")))
         self.assertIn("brain/fact", git(p, "show", "--stat", "HEAD")[1],
@@ -258,7 +260,8 @@ class DejaBrain(Base):
         rc, out = lance([p, "--apply"])          # rien ne bouge : pas besoin d'arrêter
         self.assertEqual(rc, 0, out)
         self.assertEqual(lis(os.path.join(p, "brain/mind/state.md")), "s\n", "écrasé")
-        self.assertTrue(os.path.isfile(os.path.join(p, "brain/fact/rules.md")))
+        self.assertFalse(os.path.exists(os.path.join(p, "brain/fact/rules.md")),
+                         "lot 3.1 : une fiche naît avec son premier fait, jamais en gabarit")
         rc, out = lance([p])
         self.assertIn("Déjà à niveau", out)
 
@@ -302,7 +305,8 @@ class UnDossierParAgent(unittest.TestCase):
             code = niveau.main([x, "--apply"])
         self.assertEqual(code, 0)
         self.assertFalse(os.path.exists(os.path.join(x, "brain")))
-        self.assertTrue(os.path.isfile(os.path.join(x, "fact", "rules.md")))
+        self.assertFalse(os.path.exists(os.path.join(x, "fact", "rules.md")),
+                         "lot 3.1 : une fiche naît avec son premier fait, jamais en gabarit")
         self.assertTrue(os.path.isfile(os.path.join(x, "agents", "PO", "todo.md")))
         with open(os.path.join(x, "fact", "base.md"), encoding="utf-8") as h:
             self.assertIn("cap: un banc", h.read(), "TÉMOIN : un fait existant n'est jamais écrasé")

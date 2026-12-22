@@ -268,8 +268,7 @@ class Libre(unittest.TestCase):
         subprocess.run(["git", "init", "-q", "-b", "main"], cwd=self.p, check=True)
         with mock.patch("sys.stdout"), mock.patch("sys.stderr"):
             adopte.main([self.p, "--go"])
-        with open(os.path.join(self.p, "brain", "fact", "rules.md"), encoding="utf-8") as h:
-            self.corps = h.read()
+        self.corps = "# Règles — Solo\n\n- une règle\n"      # plus de gabarit posé (lot 3.1)
 
     def regles(self, entete):
         with open(os.path.join(self.p, "brain", "fact", "rules.md"), "w", encoding="utf-8") as h:

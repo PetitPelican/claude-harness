@@ -134,16 +134,46 @@ class LesCinqRefus(Base):
         _, apres, _ = self.hook("garde-commande", self.po, cmd)
         self.assertEqual(apres, prod, "production passe avant le coffre")
 
-    def test_powershell_ne_rejoue_que_production_et_envoi(self):
-        # Le garde de la mémoire n'a jamais été déclaré sur PowerShell : il ne l'est pas plus.
-        code, out, _ = self.hook("garde-commande", self.faits, "git commit -m x",
-                                 outil="PowerShell", projet=False)
-        self.assertEqual((code, out), (0, ""))
+    def test_powershell_rejoue_production_et_envoi_a_l_identique(self):
         for sous, cmd in (("production", "git push origin main"), ("envoi", "git push origin HEAD:refs/for/main")):
             _, avant, _ = self.hook(sous, self.po, cmd, outil="PowerShell")
             self.assertIsNotNone(decision(avant), sous)
             _, apres, _ = self.hook("garde-commande", self.po, cmd, outil="PowerShell")
             self.assertEqual(apres, avant, sous)
+
+    def test_powershell_est_juge_comme_bash(self):
+        # Audits du 22/12/2026 (CTO, Archi) : sous PowerShell, ni la mémoire, ni le coffre,
+        # ni les consignes ne jugeaient ; `& $g push` et `Start-Process git` passaient la
+        # Production. Ce test remplace celui qui consacrait le trou.
+        cas = (("mind-guard", self.faits, "git commit -m x", False),
+               ("coffre", self.po, "Get-Content .env", True),
+               ("coffre", self.po, "doppler secrets set CLE=x", True),
+               ("consignes", self.po, "Set-Content CLAUDE.md x", True),
+               ("consignes", self.po, "'x' | Out-File -Append CLAUDE.md", True),
+               ("production", self.po, "$g = 'git'; & $g push origin main", True),
+               ("production", self.po, "Start-Process git -ArgumentList 'push','origin','main'", True))
+        for sous, cwd, cmd, projet in cas:
+            with self.subTest(cmd=cmd):
+                code, out, _ = self.hook("garde-commande", cwd, cmd, outil="PowerShell",
+                                         projet=projet)
+                self.assertEqual((code, decision(out)), (0, "deny"), out)
+                self.assertTrue(json.loads(out)["hookSpecificOutput"]["permissionDecisionReason"]
+                                .startswith(sous.replace("mind-guard", "")), out[:200])
+
+    def test_powershell_lance_depuis_bash_est_juge(self):
+        for cmd in ("powershell -c \"Set-Content CLAUDE.md x\"",
+                    "pwsh -NoProfile -Command \"Start-Process git -ArgumentList 'push','origin','main'\""):
+            with self.subTest(cmd=cmd):
+                code, out, _ = self.hook("garde-commande", self.po, cmd)
+                self.assertEqual((code, decision(out)), (0, "deny"), out)
+
+    def test_powershell_ordinaire_passe(self):
+        for cmd in ("Get-Content README.md", "Get-ChildItem -Force", "git status --short",
+                    "Set-Content notes.md 'voir CLAUDE.md'", "$x = Get-Content .env",
+                    "Copy-Item CLAUDE.md sauvegarde.md"):
+            with self.subTest(cmd=cmd):
+                code, out, err = self.hook("garde-commande", self.po, cmd, outil="PowerShell")
+                self.assertEqual((code, out), (0, ""), err)
 
 
 class Pannes(unittest.TestCase):
@@ -169,9 +199,37 @@ class Pannes(unittest.TestCase):
         self.assertEqual((sortie, code), ('{"refus": 1}\n', 0))
         self.assertIn("erreur interne dans « plante » — RuntimeError: boum", err.getvalue())
         self.assertIn("Le garde n'a pas jugé.", err.getvalue())
-        # Personne ne décide : code 1, comme une garde seule qui plante.
+        # Personne ne décide et une garde qui refuse a planté : la commande est REFUSÉE
+        # (audits du 22/12/2026 : avant, code 1, et la commande passait sans jugement).
         with contextlib.redirect_stderr(io.StringIO()):
-            self.assertEqual(garde_commande.juge("{}", (("plante", "garde_plante"),)), ("", 1))
+            sortie, code = garde_commande.juge("{}", (("plante", "garde_plante"),))
+        self.assertEqual(code, 0)
+        d = json.loads(sortie)["hookSpecificOutput"]
+        self.assertEqual(d["permissionDecision"], "deny")
+        self.assertIn("« plante »", d["permissionDecisionReason"])
+        self.assertIn("RuntimeError", d["permissionDecisionReason"])
+
+    def test_si_seule_la_garde_des_envois_plante_l_humain_clique(self):
+        def plante(_):
+            raise RuntimeError("boum")
+        self.faux("garde_plante", plante)
+        with contextlib.redirect_stderr(io.StringIO()):
+            sortie, code = garde_commande.juge("{}", (("envoi", "garde_plante"),))
+        self.assertEqual(json.loads(sortie)["hookSpecificOutput"]["permissionDecision"], "ask")
+
+    def test_une_garde_seule_qui_plante_refuse(self):
+        import main as point_entree
+
+        def plante(_):
+            raise RuntimeError("boum")
+        self.faux("garde_plante", plante)
+        for sous, attendu in (("coffre", 2), ("contournement", 2), ("sous-agent", 2),
+                              ("usage", 1)):
+            with self.subTest(sous=sous), mock.patch.object(sys, "stdin", io.StringIO("{}")), \
+                    contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(point_entree._joue(sous, "garde_plante", "main", "stdin", []),
+                                 attendu)
+                self.assertIn("boum", err.getvalue())
 
     def test_au_dela_du_delai_la_garde_refuse_elle_meme(self):
         prog = ("import sys, time, types; sys.path.insert(0, %r); import garde_commande as g; "
@@ -203,6 +261,17 @@ class Pannes(unittest.TestCase):
         o = subprocess.run(["sh", LANCEUR, "garde-commande"], input=b"{}", env=env,
                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(o.returncode, 2)
+
+    def test_sans_python_chaque_garde_qui_refuse_refuse(self):
+        # Archi et le CTO, 22/12/2026 : le lanceur oubliait `sous-agent` et
+        # `contournement`, que `main.py` compte parmi les gardes qui refusent.
+        import main as point_entree
+        env = dict(os.environ, HARNAIS_PYTHON=os.path.join(RACINE, "nulle-part", "python"))
+        for sous in point_entree._REFUSE:
+            with self.subTest(sous=sous):
+                o = subprocess.run(["sh", LANCEUR, sous], input=b"{}", env=env,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                self.assertEqual(o.returncode, 2)
 
 
 class Declaration(unittest.TestCase):

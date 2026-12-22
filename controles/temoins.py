@@ -83,6 +83,46 @@ def gel_demande():
     return "--gel" in sys.argv[1:]
 
 
+def efface(d):
+    """Efface un bac d'un passage précédent. Sous Windows, git écrit ses objets
+    en lecture seule et `rmtree` refuse de les supprimer : avalée
+    (`ignore_errors=True`), l'erreur laissait le bac en place, et le second
+    passage dans le même dossier de travail tombait sur `mkdir` (mesuré le
+    20/12/2026). On rend le fichier inscriptible et on recommence ; toute autre
+    erreur remonte."""
+    import shutil, stat
+    d = pathlib.Path(d)
+
+    def reprend(f, p, _):
+        os.chmod(p, stat.S_IWRITE)
+        f(p)
+    if d.exists() or d.is_symlink():
+        if sys.version_info >= (3, 12):
+            shutil.rmtree(d, onexc=reprend)
+        else:
+            shutil.rmtree(d, onerror=reprend)
+
+
+def graphies(chemin, jeton):
+    """TOUTES LES FAÇONS D'ÉCRIRE UN MÊME DOSSIER, chacune vers le même jeton,
+    les plus longues d'abord (21/12/2026).
+
+    Un masque qui n'enlève qu'une graphie laisse un chemin du bac dans la
+    sortie, et le contrôle tombe en écart sur un poste où rien n'est faux.
+    Mesuré sous Windows : le paquet annonce `C:/Users/…/bf/dep/…` (barres
+    obliques), le contrôle masquait `C:\\Users\\…` (barres inverses) — deux
+    témoins rouges pour une simple orthographe. Sont couvertes : la forme
+    donnée, ses barres obliques, sa forme canonique (`/private/tmp` sur le
+    Mac, nom court 8.3 déplié sous Windows), et la barre inverse doublée
+    qu'écrit une sortie JSON."""
+    s = str(chemin)
+    vues = {s, os.path.realpath(s), "/private" + s}
+    for v in list(vues):
+        vues.add(v.replace("\\", "/"))
+        vues.add(v.replace("\\", "\\\\"))
+    return [(v, jeton) for v in sorted(vues, key=len, reverse=True) if v]
+
+
 def _commit():
     r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=str(DEPOT),
                        capture_output=True, text=True)
@@ -245,6 +285,56 @@ def _ou_ca_diverge(a, b, fenetre=140):
     d, f = max(0, k - fenetre // 2), k + fenetre
     return ("  écart au caractère %d (témoin %d o., rendu %d o.)\n"
             "  témoin …%s…\n  rendu  …%s…" % (k, len(a), len(b), a[d:f], b[d:f]))
+
+
+# ── DIVERGENCE VOULUE DU LOT 3.1 (plan approuvé le 20/12/2026) ───────────────
+# « Une fiche naît avec son premier fait » : le briefing ne liste plus une fiche
+# des faits, la base exceptée, absente ou jamais remplie. Les témoins figés les
+# listaient (ABSENT, ou leurs lignes de gabarit). Côté TÉMOIN seulement, on
+# retire la ligne d'une fiche du socle (et ses titres) qui dit ABSENT, ou dont
+# le corpus écrit le seul gabarit — liste fermée, tenue par chaque contrôle et
+# vérifiée par lui. `compte[0]` mesure que l'exception mord.
+FICHES_DU_SOCLE = ("stack.md", "rules.md", "architecture.md", "workflow.md", "roles.md", "sources.md")
+
+
+# LOT 3.5 : la ligne « état » ne dit plus la fraîcheur en alarme. Côté TÉMOIN,
+# « à jour (0 j) », « TIÈDE (12 j) », « PÉRIMÉ (40 j) » deviennent « maj il y a N
+# j » — l'âge se compare toujours au jour près. Elle doit mordre (compteur).
+_FRAICHEUR = None
+
+
+def sans_fraicheur(t, compte):
+    import re
+    global _FRAICHEUR
+    if not isinstance(t, str):
+        return t
+    if _FRAICHEUR is None:
+        _FRAICHEUR = re.compile(r"^(état   : )(?:à jour|TIÈDE|PÉRIMÉ) \((\d+) j\)", re.M)
+    t, n = _FRAICHEUR.subn(lambda m: "%smaj il y a %s j" % (m.group(1), m.group(2)), t)
+    compte[0] += n
+    return t
+
+
+def sans_fiches_vides(t, gabarit, compte):
+    import re
+    if not isinstance(t, str):
+        return t
+    ligne = re.compile(r"^ {2,}(?:\S*/)?([\w.-]+\.md) +(.*)$")
+    titres = re.compile(r"^ {6}\S")
+    out, saute = [], False
+    for l in t.split("\n"):
+        if saute:
+            saute = False
+            if titres.match(l):
+                continue
+        m = ligne.match(l)
+        if m and m.group(1) in FICHES_DU_SOCLE and (m.group(2).startswith("ABSENT")
+                                                     or m.group(1) in gabarit):
+            compte[0] += 1
+            saute = True
+            continue
+        out.append(l)
+    return "\n".join(out)
 
 
 def compare(nom, produit, masque=None, normalise=None):

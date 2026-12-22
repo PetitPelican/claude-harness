@@ -469,16 +469,12 @@ def harnais(p, ins):
     if r.fact is not None:
         d = r.fact
         ici = md_de(d, "md") if est_dir(d) else []
-        if expert:
-            for a in ("base.md", "rules.md"):
-                if a not in ici:
-                    manque.append(aff(d) + a)
-            if "sources.md" not in ici and "stack.md" not in ici:
-                manque.append(aff(d) + "sources.md")
-        else:
-            for a in socle.FAITS_MONO:
-                if a not in ici:
-                    manque.append(aff(d) + a)
+        # Une fiche naît avec son premier fait (lot 3.1, 21/12/2026) : seule la
+        # base est exigée ; les autres ne manquent pas, elles n'ont pas encore de fait.
+        for a in socle.FAITS_NAISSANCE:
+            if a not in ici:
+                manque.append(aff(d) + a)
+        if not expert:
             for x in ici:
                 if x not in socle.faits_tous():
                     surplus.append(aff(d) + x)
@@ -606,17 +602,10 @@ def jauge(h):
     n = len(h.lancements)
     equipe = any(l.nom is not None for l in h.lancements)
     agents = " · %d agent(s)" % n if equipe else ""
-    # À plusieurs, les faits en tiennent un de plus : qui tient quoi.
-    attendus = socle.FAITS_MONO + ([socle.FAITS_EQUIPE] if equipe else [])
-    # `workflow.md` (commun depuis le 12/10/2026) n'entre pas dans le compte :
-    # « 6/5 » se lirait comme une anomalie. Un fichier en TROP, lui, y entre —
-    # « 5/4 » est le signal (témoin `vue-equipe`, cas « surplus »). Un expert
-    # tient des fiches libres : seuls les noms attendus comptent chez lui.
-    if getattr(h, "expert", False):
-        tenus = len([x for x in h.fact if x in attendus])
-    else:
-        tenus = len([x for x in h.fact if x not in socle.FAITS_COMMUNS])
-    return "faits %d/%d · état %d/%d%s" % (tenus, len(attendus), len(h.mind), len(MIND_ATTENDU) * n, agents)
+    # Une fiche naît avec son premier fait (lot 3.1, 21/12/2026) : il n'y a plus
+    # de nombre attendu, seulement les fiches tenues. Un fichier en trop reste
+    # signalé à part (`surplus`).
+    return "faits %d · état %d/%d%s" % (len(h.fact), len(h.mind), len(MIND_ATTENDU) * n, agents)
 
 
 def numeros(v):

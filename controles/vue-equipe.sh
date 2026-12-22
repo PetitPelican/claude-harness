@@ -101,9 +101,16 @@ mkdir -p "$R/neuf/src"; git -C "$R/neuf" init -q
 for f in base architecture stack rules; do ecr "$R/sans-git/brain/fact/$f.md" "x\n"; done
 mkdir -p "$R/claude-starter/.mind" "$R/claude-harnais/brain" "$R/.cache/.mind"
 
+# LE REGISTRE PORTE LE CHEMIN COMME CLAUDE CODE L'ÉCRIT : natif. Sous Windows,
+# `/tmp/…` est un chemin du shell que Python ne sait pas ouvrir ; Claude Code y
+# inscrit `C:\…`, échappé en JSON. Écrit tel quel, chaque projet servi se lisait
+# « pas inscrit » — quinze écarts, tous du contrôle (mesuré le 20/12/2026).
+# Sans `cygpath` (macOS, Linux), le chemin est déjà natif et rien ne change.
+natif() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
+json_chemin() { natif "$1" | sed 's/\\/\\\\/g'; }
 { printf '{"version": 2, "plugins": {"harnais@atelier": ['; sep=""
   for e in "${INS[@]}"; do
-    printf '%s{"scope": "project", "projectPath": "%s", "version": "%s"}' "$sep" "${e%%|*}" "${e#*|}"; sep=", "
+    printf '%s{"scope": "project", "projectPath": "%s", "version": "%s"}' "$sep" "$(json_chemin "${e%%|*}")" "${e#*|}"; sep=", "
   done; printf ']}}\n'; } > "$I"
 
 joue() { local nom="$1" ins="$2"; shift 2
@@ -122,10 +129,24 @@ VRE="$(printf '%s' "$V" | sed 's/[.]/\\./g')"
 # lui qu'on compare. Défaut de ce contrôle, trouvé par la suite le lendemain.
 DATES=""
 for d in 1 2 3 5 10 40; do DATES="$DATES -e s|$(jour $d)|<J-$d>|g"; done
-neutre() { sed -E $DATES -e "s|$R|<ATELIER>|g" -e "s|$S|<SORTIE>|g" -e "s|$VRE|<V>|g" \
+# LES CHEMINS NATIFS AUSSI. Sous Windows, le programme écrit `C:\…\atelier` et
+# `C:\…\page.html` là où le shell connaît `/tmp/…` : le masque ne mordait pas
+# (mesuré le 20/12/2026). On masque donc aussi la forme native, et le séparateur
+# qui la suit redevient `/`. Sans `cygpath`, la forme native est le chemin
+# lui-même et ces deux règles ne changent rien.
+re_de() { printf '%s' "$1" | sed 's/[][\\.|()*+?^${}]/\\&/g'; }
+NR="$(re_de "$(natif "$R")")"; NS="$(re_de "$(natif "$S")")"
+neutre() { sed -E $DATES -e "s|$NR\\\\|<ATELIER>/|g" -e "s|$NS\\\\|<SORTIE>/|g" \
+  -e "s|$NR|<ATELIER>|g" -e "s|$NS|<SORTIE>|g" \
+  -e "s|$R|<ATELIER>|g" -e "s|$S|<SORTIE>|g" -e "s|$VRE|<V>|g" \
   -e 's|relevé du [0-9]{2}/[0-9]{2}/[0-9]{4} à [0-9]{2}:[0-9]{2}|relevé du <DATE>|' \
   -e 's|\([0-9]+ projets, [0-9]+ Ko\)|(<N> projets, <K> Ko)|' \
   -e 's|^usage: .*|usage: <USAGE>|'; }
+# `/private` EST LA FORME CANONIQUE QUE macOS DONNE À SON DOSSIER TEMPORAIRE, et
+# le témoin, figé là-bas, la porte devant <SORTIE>. Ailleurs (Linux, Windows) le
+# même dossier n'a pas ce préfixe. Il est retiré DES DEUX CÔTÉS avant de
+# comparer, et seulement devant <SORTIE> : rien d'autre ne se relâche.
+sans_private() { sed 's|/private<SORTIE>|<SORTIE>|g'; }
 
 # LE SENS, AVANT LES OCTETS : chaque projet rend le verdict pour lequel il a été
 # fabriqué. C'est ce qui empêche de figer une lecture fausse une seconde fois.
@@ -146,12 +167,22 @@ if grep -qE '/agentic-(upgrade|sync)|agentic-team\.py' "$S/terminal.txt" "$S/pag
   echo "  ✗ un conseil renvoie à une commande disparue"; ecarts=$((ecarts+1))
 else echo "  ✓ aucun conseil ne renvoie à une commande disparue"; fi
 
+# DIVERGENCE VOULUE DU LOT 3.1 (plan approuvé le 20/12/2026) : une fiche naît
+# avec son premier fait, la jauge n'a plus de dénominateur — `faits 4/4` devient
+# `faits 4`. Appliquée côté TÉMOIN seulement, et seulement à ce motif ; elle
+# doit mordre (sinon le témoin a été refigé : retirer ce bloc).
+jauge_31() { sed -E 's/faits ([0-9]+)\/[0-9]+/faits \1/g'; }
+jauge_vue=$(cat "$T"/* 2>/dev/null | grep -cE 'faits [0-9]+/[0-9]+')
 for f in "$S"/*; do
   n=$(basename "$f")
   if [ "$MODE" = figer ]; then continue; fi
-  if neutre < "$f" | cmp -s - "$T/$n"; then echo "  ✓ $n"
-  else echo "  ✗ $n"; neutre < "$f" | diff "$T/$n" - | head -14; ecarts=$((ecarts+1)); fi
+  if neutre < "$f" | sans_private | cmp -s - <(sans_private < "$T/$n" | jauge_31); then echo "  ✓ $n"
+  else echo "  ✗ $n"; neutre < "$f" | sans_private | diff <(sans_private < "$T/$n" | jauge_31) - | head -14; ecarts=$((ecarts+1)); fi
 done
+if [ "$MODE" != figer ]; then
+  if [ "$jauge_vue" = 0 ]; then echo "  ✗ divergence du lot 3.1 sans objet : le témoin ne porte plus « faits N/M » — retirer jauge_31"; ecarts=$((ecarts+1))
+  else echo "  ✓ divergence du lot 3.1 déclarée : $jauge_vue ligne(s) de jauge « faits N/M » dans le témoin"; fi
+fi
 if [ "$MODE" = figer ]; then
   if [ "$ecarts" != 0 ]; then echo "REFUS de figer : $ecarts verdict(s) faux"; exit 1; fi
   rm -rf "$T"; mkdir -p "$T"

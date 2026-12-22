@@ -73,9 +73,9 @@ ecris() { printf '%s' "$3" > "$S/$1/brain/$2"; }
 code() { cat "$S/code"; }
 tete() { git -C "$1" rev-parse HEAD; }
 
-ecarts=0
-ok() { echo "  ✓ $1"; }
-ko() { echo "  ✗ $1"; ecarts=$((ecarts+1)); }
+ecarts=0; nb=0  # nb : les garanties jugées — le compte écrit à la main (19) ne tenait plus
+ok() { echo "  ✓ $1"; nb=$((nb+1)); }
+ko() { echo "  ✗ $1"; ecarts=$((ecarts+1)); nb=$((nb+1)); }
 
 # Chaque scénario rend 0 s'il tient — le témoin s'y juge à l'envers.
 s1() {   # A écrit, B le lit à son entrée
@@ -125,24 +125,33 @@ s3 "$B" && ok "3. le même passage s'arrête : renvoi qui nomme le fichier, rien
 # AVANT l'envoi, et aucun autre scénario n'envoie sur un distant qui a bougé
 # (sabotage du 09/10). Un crochet d'avant-envoi ne suffit pas : le distant
 # compare la référence qu'il a annoncée, et refuse même un envoi forcé.
-VRAI_GIT="$(command -v git)"
+#
+# LE POINT D'INTERPOSITION EST LE CÔTÉ RÉCEPTION DU DISTANT, plus un faux
+# `git` en tête du chemin (changé le 20/12/2026). Mesuré sous Windows : le
+# programme natif ne lance pas un script sans extension — il trouvait le vrai
+# `git.exe`, la course n'avait jamais lieu, et le banc condamnait le programme
+# pour un scénario jamais joué. `remote.origin.receivepack` est lancé par git
+# lui-même, sur tout système, à l'ouverture de l'envoi et AVANT que le distant
+# n'annonce ses références : A pousse là, exactement entre la récupération de
+# B et son envoi — un envoi forcé écraserait donc encore A, et le témoin du
+# 09/10 tient.
 mkdir -p "$S/course-bin"
-cat > "$S/course-bin/git" <<FIN
+cat > "$S/course-bin/recoit" <<FIN
 #!/bin/sh
-for x in "\$@"; do
-  if [ "\$x" = push ] && [ ! -f "$S/course.fait" ]; then
-    : > "$S/course.fait"; "$VRAI_GIT" -C "$S/a/brain" push -q >/dev/null 2>&1
-  fi
-done
-exec "$VRAI_GIT" "\$@"
+if [ ! -f "$S/course.fait" ]; then
+  : > "$S/course.fait"
+  ( unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_PREFIX GIT_OBJECT_DIRECTORY
+    git -C "$S/a/brain" push -q > /dev/null 2>&1 )
+fi
+exec git receive-pack "\$@"
 FIN
-chmod 755 "$S/course-bin/git"
 s6() {
   monte
   ecris a "workspace/course-a.md" "A"; git -C "$S/a/brain" add -A; git -C "$S/a/brain" commit -q -m "A en course"
   rm -f "$S/course.fait"
   ecris b "workspace/course-b.md" "B"
-  PATH="$S/course-bin:$PATH" fin "$1" b
+  git -C "$S/b/brain" config remote.origin.receivepack "sh '$S/course-bin/recoit'"
+  fin "$1" b
   S6_CODE=$(code)
   [ -f "$S/course.fait" ] && git --git-dir="$S/distant.git" show main:workspace/course-a.md >/dev/null 2>&1 \
     && [ "$S6_CODE" = 0 ]
@@ -186,14 +195,34 @@ git -C "$S/a/brain" log -1 --format=%s | grep -q "Mémoire" \
   && ok "   mais le cerveau autonome s'enregistre quand même" || ko "   le cerveau autonome ne s'enregistre pas"
 
 echo "— TÉMOIN : la 0.12.7, sur le même banc"
-if [ -z "$ANCIEN" ]; then ko "témoin introuvable"; else
+# HORS DE macOS arm64 la 0.12.7 ne s'exécute pas (mesuré le 20/12/2026 sous
+# Windows : code 126). Un programme qui ne démarre pas échoue à tout scénario :
+# son échec ne prouverait plus que le scénario voit, il fallait le dire.
+ANCIEN_TOURNE=0
+if [ -n "$ANCIEN" ]; then "$ANCIEN" version > /dev/null 2>&1 < /dev/null; [ $? -lt 126 ] && ANCIEN_TOURNE=1; fi
+pm=0
+if [ -z "$ANCIEN" ]; then ko "témoin introuvable"
+elif [ "$ANCIEN_TOURNE" = 1 ]; then
   s1 "$ANCIEN" && ko "1. la 0.12.7 passe aussi — le scénario est aveugle" || ok "1. la 0.12.7 n'y arrive pas : le scénario voit"
   s2 "$ANCIEN" && ko "2. la 0.12.7 passe aussi — le scénario est aveugle" || ok "2. la 0.12.7 n'y arrive pas : le scénario voit"
   s3 "$ANCIEN" && ko "3. la 0.12.7 passe aussi — le scénario est aveugle" || ok "3. la 0.12.7 n'y arrive pas : le scénario voit"
   # La 0.12.7 n'envoie rien : la course n'a pas lieu, et ce que A a poussé
   # lui-même reste. Le témoin de la course est donc le sabotage, pas elle.
+else
+  echo "  PAS MESURÉ ICI : témoins 1, 2 et 3 — la 0.12.7 (macOS arm64) ne s'exécute pas sur ce système"
+  pm=3; nb=$((nb+3))
+  # Ce qui s'éprouve partout : un programme qui ne synchronise pas — le même,
+  # réglage retiré, qui démarre et finit ses tours — doit échouer aux trois.
+  # Il ne remplace pas la 0.12.7 : il montre que le scénario voit l'absence de
+  # synchronisation, pas ce que faisait l'ancienne version.
+  SANS="$S/sans-reglage"
+  printf '#!/bin/sh\nexec env -u HARNAIS_SYNCHRO "%s" "$@"\n' "$B" > "$SANS"; chmod 755 "$SANS"
+  s1 "$SANS" && ko "1 bis. sans synchronisation, le scénario passe aussi — il est aveugle" || ok "1 bis. sans synchronisation, le scénario échoue : il voit"
+  s2 "$SANS" && ko "2 bis. sans synchronisation, le scénario passe aussi — il est aveugle" || ok "2 bis. sans synchronisation, le scénario échoue : il voit"
+  s3 "$SANS" && ko "3 bis. sans synchronisation, le scénario passe aussi — il est aveugle" || ok "3 bis. sans synchronisation, le scénario échoue : il voit"
 fi
 
 echo
-if [ "$ecarts" = 0 ]; then echo "ÉCARTS : AUCUN sur 19 garanties"; else echo "$ecarts écart(s)"; fi
+ici=""; [ "$pm" -gt 0 ] && ici=", dont $pm pas mesurée(s) ici"
+if [ "$ecarts" = 0 ]; then echo "ÉCARTS : AUCUN sur $nb garanties$ici"; else echo "$ecarts écart(s) sur $nb garanties$ici"; fi
 exit $([ "$ecarts" = 0 ] && echo 0 || echo 1)

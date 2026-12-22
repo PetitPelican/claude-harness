@@ -30,22 +30,42 @@ if [ "$FIGER" = 1 ]; then CMD=("$@")
 else CMD=("${1:-${HARNAIS_BIN:-$DEPOT/bin/harnais}}" curateur); fi
 [ -d "$CORPUS" ] || { echo "corpus introuvable : $CORPUS"; exit 1; }
 
-ref=$(date -j -f '%Y-%m-%d %H' '2026-09-10 12' +%s)
-now=$(date -j -f '%Y-%m-%d %H' "$(date +%Y-%m-%d) 12" +%s)
-decal=$(( (now - ref) / 86400 ))
+# PORTABLE, mesuré le 20/12/2026 sous Windows (Git Bash) : `date -j -v` et
+# `sed -i ''` sont des formes BSD que GNU refuse, et `cp -R dossier/ cible/`
+# copie le CONTENU sous macOS mais le dossier lui-même sous GNU — le corpus
+# atterrissait un cran trop bas et les cinq régimes jugeaient un vide. Le
+# calcul des jours passe par Python (déjà requis par l'oracle), la copie par
+# `dossier/.`, la réécriture par un fichier neuf : même sens sur tout système.
+jours() {  # date AAAA-MM-JJ, décalage signé en jours → la date décalée
+  python3 -c 'import sys, datetime as d
+sys.stdout.write(str(d.date.fromisoformat(sys.argv[1]) + d.timedelta(days=int(sys.argv[2]))))' "$1" "$2"
+}
+edite() { sed "$1" "$2" > "$2.neuf" && mv "$2.neuf" "$2"; }
+decal=$(python3 -c 'import sys, datetime as d
+sys.stdout.write(str((d.date.today() - d.date(2026, 9, 10)).days))')
+case "$decal" in ''|*[!0-9-]*) echo "décalage des dates incalculable : « $decal »"; exit 1;; esac
 
 prepare() {  # dossier → une copie du corpus, datée par rapport à aujourd'hui
-  mkdir -p "$1"; cp -R "$CORPUS/" "$1/"
+  mkdir -p "$1"; cp -R "$CORPUS/." "$1/"
   local u="$1/-projet-essai/memory/.usage.json" d n
   for d in $(grep -o '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]' "$u" | sort -u); do
-    n=$(date -j -v+"${decal}"d -f '%Y-%m-%d' "$d" +%Y-%m-%d)
-    sed -i '' "s/\"$d\"/\"@$n\"/g" "$u"
+    n=$(jours "$d" "$decal")
+    edite "s/\"$d\"/\"@$n\"/g" "$u"
   done
-  sed -i '' 's/"@/"/g' "$u"
+  edite 's/"@/"/g' "$u"
 }
+# Sous Windows, Python écrit sa sortie texte en CRLF : c'est la convention du
+# système, pas un changement du rapport (mesuré le 20/12/2026 — chaque ligne
+# différait du témoin, figé en LF, par son seul « \r » final). On ramène donc
+# la fin de ligne à LF sur ce système-là SEULEMENT : sous macOS et Linux, un
+# « \r » venu du programme resterait un écart.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) fins() { sed 's/\r$//'; } ;;
+  *) fins() { cat; } ;;
+esac
 joue() {  # dossier args... → la sortie
   local d="$1"; shift
-  CLAUDE_MEMOIRE_RACINE="$d" "${CMD[@]}" "$@" 2>&1
+  CLAUDE_MEMOIRE_RACINE="$d" "${CMD[@]}" "$@" 2>&1 | fins
 }
 etat() {  # dossier → l'arbre et les fichiers qui restent
   local m="$1/-projet-essai/memory"
@@ -67,10 +87,10 @@ joue "$S/egal" --du=-inconnu                 > "$S/inconnu.txt"
 # du corpus d'origine avant de figer ou de comparer.
 for f in epingle appliquer; do
   for d in $(grep -o '20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]' "$S/$f.txt" | sort -u); do
-    o=$(date -j -v-"${decal}"d -f '%Y-%m-%d' "$d" +%Y-%m-%d)
-    sed -i '' "s/$d/@$o/g" "$S/$f.txt"
+    o=$(jours "$d" "-$decal")
+    edite "s/$d/@$o/g" "$S/$f.txt"
   done
-  sed -i '' 's/@\(20[0-9][0-9]-\)/\1/g' "$S/$f.txt"
+  edite 's/@\(20[0-9][0-9]-\)/\1/g' "$S/$f.txt"
 done
 
 REGIMES="rapport-egal rapport-espace epingle appliquer inconnu"
@@ -127,7 +147,8 @@ if "natures :" not in t:
                lambda m: m.group(1) + f"  natures : {len(notes) - sup} fait · {sup} croyance · "
                          f"0 expérience {D}— 0 déclarée(s) par la note{Z}\n", t)
 t = t.replace("[supposé]", "[supposé · croyance]")
-pathlib.Path(dst).write_text(t, encoding="utf-8")
+# newline="" : le témoin est en LF ; sans cela Python l'écrirait en CRLF sous Windows.
+pathlib.Path(dst).write_text(t, encoding="utf-8", newline="")
 PY
 }
 

@@ -26,10 +26,10 @@ comparent égaux.
 import json, os, re, shutil, subprocess, pathlib, sys, datetime, time
 
 S = pathlib.Path(sys.argv[1])/"att"
-shutil.rmtree(S, ignore_errors=True); S.mkdir(parents=True)
 FAUX = str(pathlib.Path(__file__).resolve().parent/"faux-bin")
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import temoins
+temoins.efface(S); S.mkdir(parents=True)
 PY = str(pathlib.Path.home()/".claude/hooks/attente.py")
 RS = os.environ.get("HARNAIS_BIN") or str(pathlib.Path.home()/"Agentic/claude-harnais/bin/harnais")
 AUJ = datetime.date.today().isoformat()
@@ -95,7 +95,36 @@ def monte(cote, nom, todo, *, code=None, deporte=False, carnet=False, zones=None
             os.utime(mind/"todo.md", (T0 + 20, T0 + 20))
     return d, data
 
+# B20 (« du travail sans étape », lot 1.8, 21/12/2026) N'EXISTE PAS CHEZ LE
+# TÉMOIN. Divergence VOULUE, neutralisée sans toucher aux entrées des cas : la
+# session du bac la porte comme DÉJÀ DITE (son témoin de session est posé avant
+# chaque tour), et ses deux fichiers sortent de la comparaison, comptés. B20
+# elle-même est éprouvée par `tests/test_parcours_controle.py` (AILLEURS).
+B20_DITE = "attente/sess-1.sans-etape"
+B20_TETE = "attente/sess-1.tete-etape"
+_b20 = [0]
+
+# B1, SECONDE SOURCE (lot 5, 21/12/2026) N'EXISTE PAS CHEZ LE TÉMOIN : un commit
+# du tour plus récent que la todo renvoie. Divergence VOULUE, neutralisée sans
+# toucher aux entrées des cas : le repère de tête laissé par le tour précédent
+# est avancé au HEAD courant avant le tour suivant, comme si le commit avait été
+# vu. Le premier tour n'est pas touché (c'est la garde qui pose le repère : le
+# témoin de B20 garde son sens). Chaque repère avancé est compté ; aucun = la
+# neutralisation ne sert plus, et c'est un écart. B1 elle-même est éprouvée par
+# `tests/test_parcours_controle.py` (TodoTenue).
+_b1c = [0]
+
+
 def lance(argv, d, data, fixtures, projet_dir=None):
+    (data/"attente").mkdir(parents=True, exist_ok=True)
+    (data/B20_DITE).write_text("1")
+    rep = data/B20_TETE
+    if rep.exists():
+        h = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"],
+                           capture_output=True, text=True).stdout.strip()
+        if h and rep.read_text().strip() != h:
+            rep.write_text(h)
+            _b1c[0] += 1
     fx = data/"rappels.json"; fx.write_text(json.dumps(fixtures, ensure_ascii=False))
     jl = data/"appels.log"; jl.write_text("")
     e = dict(os.environ)
@@ -241,6 +270,9 @@ def etat_normalise(d, data):
         if k in f:
             divergences_declarees.add(k)
             del f[k]
+    f.pop(B20_DITE, None)
+    if f.pop(B20_TETE, None) is not None:
+        _b20[0] += 1
     tete = subprocess.run(["git", "-C", str(d), "rev-parse", "HEAD"],
                           capture_output=True, text=True).stdout.strip()
     t1, t2 = d/".mind"/"todo.md", d/"memoire"/".mind"/"todo.md"
@@ -406,16 +438,52 @@ if manque:
                   + ", ".join(sorted(manque)))
 print("gardes traversées : %d/%d — %s"
       % (len(vues & TOUTES), len(TOUTES), ", ".join(sorted(vues & TOUTES))))
+# ÉPROUVÉES AILLEURS, ET LA DÉCLARATION SE VÉRIFIE (21/12/2026) : chaque garde
+# nomme le fichier qui l'éprouve et un repère qui doit s'y trouver. Une
+# déclaration dont le repère a disparu redevient un écart : sinon cette table
+# deviendrait la liste où l'on range ce qu'on ne veut plus voir.
+_DEPOT = pathlib.Path(__file__).resolve().parent.parent
+AILLEURS = {
+    "B16-local":      ("controles/faits-experts.sh", "B16-local"),
+    "B17-commande":   ("tests/test_attente.py", "class EssaisB17"),
+    "B17-refus-auto": ("tests/test_attente.py", '"refus-auto"'),
+    "B18-annonce":    ("tests/test_attente.py", "annonces_sans_question"),
+    "B19-boutons":    ("tests/test_attente.py", "questions_en_clair"),
+    "B20-sans-etape": ("tests/test_parcours_controle.py", "class SansEtape"),
+    "B21-faits-candidats": ("tests/test_faits.py", "def test_B21_la_fin_de_tour_exige_la_question_une_fois"),
+    "B22-etat-a-la-cloture": ("tests/test_etat.py", "def test_B22_la_cloture_sans_etat_renvoie_une_fois_par_session"),
+}
+for _g, (_f, _rep) in sorted(AILLEURS.items()):
+    _p = _DEPOT/_f
+    if not _p.is_file() or _rep not in _p.read_text(encoding="utf-8"):
+        ecarts.append("GARDE DÉCLARÉE ÉPROUVÉE AILLEURS, SANS PREUVE : %s — « %s » "
+                      "introuvable dans %s" % (_g, _rep, _f))
 # Le code est la source, pas cette liste : si un garde neuf apparaît sans être
-# rangé dans l'une des deux, on le dit plutôt que de l'ignorer.
-_src = pathlib.Path(__file__).resolve().parent.parent/"harnais"/"src"/"attente.rs"
-if _src.is_file():
-    _codes = set(re.findall(r'Some\("(B\d+-[a-z-]+)"\)', _src.read_text(encoding="utf-8")))
-    _inconnus = _codes - TOUTES - SANS_BANC
+# rangé dans l'une des trois, on le dit plutôt que de l'ignorer.
+#
+# LA SOURCE EST `py/` DEPUIS LE PORTAGE (21/12/2026). Le détecteur lisait
+# `harnais/src/attente.rs`, parti avec le Rust, et se taisait quand le fichier
+# manquait : cinq gardes nées depuis (B16 à B19) n'étaient ni éprouvées ici ni
+# déclarées, et rien ne le disait. Une source introuvable, ou qui ne montre pas
+# les gardes que ce banc traverse, est désormais un écart : un détecteur aveugle
+# ne rend pas un vert.
+_sources = sorted((_DEPOT/"py").glob("*.py"))
+_codes = set()
+for _s in _sources:
+    _codes |= set(re.findall(r'"(B\d+-[a-z-]+)"', _s.read_text(encoding="utf-8")))
+if not _codes or not TOUTES <= _codes:
+    ecarts.append("DÉTECTEUR AVEUGLE : la source des gardes (py/*.py) ne montre pas "
+                  "les gardes que ce banc traverse — manquent : "
+                  + (", ".join(sorted(TOUTES - _codes)) or "toutes"))
+else:
+    _inconnus = _codes - TOUTES - SANS_BANC - set(AILLEURS)
     if _inconnus:
         ecarts.append("GARDES DU PROGRAMME ABSENTS DE CE BANC ET NON DÉCLARÉS : "
                       + ", ".join(sorted(_inconnus))
-                      + " — les ajouter à TOUTES s'ils sont éprouvés, à SANS_BANC sinon")
+                      + " — les ajouter à TOUTES s'ils sont éprouvés ici, à AILLEURS "
+                        "avec leur preuve, à SANS_BANC sinon")
+    print("  source des gardes : %d code(s) dans py/, éprouvés ailleurs : %s"
+          % (len(_codes), ", ".join(sorted(AILLEURS))))
 if SANS_BANC:
     print("  jamais éprouvés par ce banc, donc NI bons NI mauvais : %s"
           % ", ".join(sorted(SANS_BANC)))
@@ -445,6 +513,20 @@ if not GEL and SCRIPT_REPARE and _repares[0] == 0:
 elif not GEL:
     print(f"divergence VOULUE (script d'effacement réparé le 11/09) : "
           f"{_repares[0]} appel(s) rendus à l'empreinte figée")
+if not GEL and _b1c[0] == 0:
+    ecarts.append("témoin : aucun repère de tête avancé — aucun cas ne commite entre deux "
+                  "tours, la neutralisation de B1 (seconde source, lot 5) ne sert plus : "
+                  "la retirer.")
+elif not GEL:
+    print(f"divergence VOULUE (B1 seconde source, absente du témoin) : repère de tête "
+          f"avancé avant {_b1c[0]} tour(s)")
+if not GEL and _b20[0] == 0:
+    ecarts.append("témoin : B20 n'a laissé son repère de tête dans AUCUN cas — la fin "
+                  "de tour ne passe plus par elle, ou son fichier a changé de nom. "
+                  "Revoir B20_TETE plutôt que de laisser la neutralisation masquer.")
+elif not GEL:
+    print(f"divergence VOULUE (B20, absente du témoin, portée comme déjà dite) : "
+          f"repère de tête retiré de {_b20[0]} état(s)")
 if _masques[0] == 0:
     ecarts.append("témoin : la neutralisation du chemin du todo n'a RIEN masqué — "
                   "elle ne sert plus. La retirer, et comparer à nouveau ces "

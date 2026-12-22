@@ -14,10 +14,6 @@ n'est pas transposable ; c'est un savoir-faire, pas un outil.
 CE QU'ELLE FAIT, ET RIEN D'AUTRE :
 
     brain/fact/base.md        le cap, et ce qu'est ce projet
-    brain/fact/stack.md       avec quoi c'est fait, à remplir
-    brain/fact/architecture.md comment c'est agencé, à remplir
-    brain/fact/rules.md       ce qu'on ne franchit pas, à remplir
-    brain/fact/workflow.md    comment procéder, à remplir (commun à tous les agents)
     brain/mind/state.md       où on en est aujourd'hui
     brain/mind/todo.md        ce qui attend une décision
     .claude/settings.json     les DEUX clés qui branchent le paquet
@@ -32,7 +28,9 @@ tous les agents (0.17.0 — il y était posé jusque-là).
 LES TROIS FAITS SANS GABARIT (0.17.0). La vue d'équipe annonçait « il manque
 stack, architecture, rules : `harnais adopte --go` le pose » ; adopte ne les
 posait pas. Mesuré le 14/10/2026 sur un projet réel : 1 fait sur 4 après adoption.
-Ils sont posés marqués « À REMPLIR », que le briefing lit « À RENSEIGNER ».
+Ils furent posés marqués « À REMPLIR ». Défait le 21/12/2026 (lot 3.1) : la vue
+ne les exige plus, et une fiche naît avec son premier fait — 39 % des fiches du
+parc étaient restées des gabarits.
 
 **PUREMENT ADDITIF.** Rien n'est jamais écrasé : un fichier qui existe est
 annoncé comme déjà là et laissé tel quel. Les réglages sont FUSIONNÉS clé à
@@ -366,12 +364,10 @@ def main(args):
     c = base_md(nom)
     rap.pose(j(fact, "base.md"), "le cap du projet, et ce qu'il est", c)
     ecrits.append((j(fact, "base.md"), c))
-    for f, quoi, c in (("stack.md", "avec quoi c'est fait, à remplir", stack_md(nom)),
-                       ("architecture.md", "comment c'est agencé, à remplir", architecture_md(nom)),
-                       ("rules.md", "ce qu'on ne franchit pas, à remplir", rules_md(nom)),
-                       ("workflow.md", "comment procéder, à remplir", workflow_md(nom))):
-        rap.pose(j(fact, f), quoi, c)
-        ecrits.append((j(fact, f), c))
+    # UNE FICHE NAÎT AVEC SON PREMIER FAIT (lot 3.1, plan approuvé le 20/12/2026) :
+    # les gabarits « À REMPLIR » de stack, architecture, règles et façon de
+    # procéder ne sont plus posés — 39 % des fiches du parc étaient vides, et
+    # chacune déclenchait deux alarmes sans rien apprendre à personne.
 
     if not equipe:
         c = state_md(jour)

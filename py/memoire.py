@@ -482,7 +482,17 @@ def resous_depuis(ou_git, depart):
     # les deux orthographes y coïncident, et c'est ce qui a laissé passer le champ.
     racine = racine_depot(ou_git)
     if racine is None:
-        return Resolution()
+        # UN ARBRE DE TRAVAIL D'UN DÉPÔT NU N'A PAS DE DÉPÔT PRINCIPAL, ET IL EST
+        # QUAND MÊME UN DÉPÔT (20/12/2026). Mesuré ce jour-là sur un poste réel :
+        # quatre équipes sur cinq rangent le code dans un dépôt nu hors du
+        # projet, et chaque agent en tient un arbre dans `code/`. Rendre ici
+        # « hors dépôt » faisait de toute question posée depuis `code/` une
+        # question sans réponse : le carnet d'équipe n'a jamais rien reçu, et la
+        # garde de commit réclamait un `git add state.md` impossible. Sans
+        # principal, c'est l'arbre courant qui en tient lieu.
+        racine = arbre_courant(ou_git)
+        if racine is None:
+            return Resolution()
     racine = _canon(racine) or racine
     # L'arbre courant sert à TOUTE l'arithmétique de chemins ; la racine ne sert
     # qu'à trouver la mémoire déportée. Hors worktree les deux coïncident, et

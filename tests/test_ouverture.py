@@ -132,6 +132,45 @@ class Passe(Base):
         self.assertIsNone(ouverture.juge({"tool_name": "Bash", "tool_input": {"command": "ls"}}))
 
 
+class Hud(Base):
+    """Le lanceur de HUD (20/12) : un autre agent, refus ; le reste, carte de l'humain."""
+    HUD = "mcp__cockpit__start_session"
+
+    def dec(self, entree):
+        return ouverture.decision({"tool_name": self.HUD, "session_id": "x",
+                                   "cwd": self.dossier("Harness"), "tool_input": entree})
+
+    def setUp(self):
+        super().setUp()
+        p = mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": self.dossier("Harness")})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_le_cas_du_20_12_le_dossier_du_designer(self):
+        d, m = self.dec({"title": "Designer · site HUD", "prompt": "x", "cwd": self.dossier("Designer")})
+        self.assertEqual(d, "deny")
+        self.assertIn("SendMessage", m)
+
+    def test_un_agent_sans_session_ouverte_aussi(self):
+        """Une session de HUD vit même quand son processus dort : le dossier suffit."""
+        self.assertEqual(self.dec({"title": "x", "prompt": "x", "cwd": self.dossier("Neuf")})[0], "deny")
+
+    def test_un_titre_qui_nomme_un_voisin(self):
+        self.assertEqual(self.dec({"title": "Designer · site HUD", "prompt": "x"})[0], "deny")
+
+    def test_sa_propre_fille_demande_la_carte(self):
+        self.assertEqual(self.dec({"title": "Revue des essais", "prompt": "x"})[0], "ask")
+        self.assertEqual(self.dec({"title": "x", "prompt": "x",
+                                   "cwd": os.path.join(self.dossier("Harness"), "docs")})[0], "ask")
+
+    def test_un_dossier_qui_n_est_pas_un_agent_demande_la_carte(self):
+        self.assertEqual(self.dec({"title": "x", "prompt": "x", "cwd": self.h})[0], "ask")
+
+    def test_les_sous_agents_en_arriere_plan_passent(self):
+        for outil in ("Agent", "Task"):
+            self.assertIsNone(ouverture.decision({"tool_name": outil, "tool_input": {"prompt": "x"}}))
+
+
 class Lanceur(Base):
     """Le hook tel qu'il part : JSON passé au lanceur, décision en JSON, code 0."""
 

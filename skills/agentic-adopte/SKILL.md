@@ -79,13 +79,11 @@ Production dans `/agentic-agents` ; un projet publié par Vercel y ajoute
 `production-commandes: vercel`). Il refuse un dossier qui n'est pas vide :
 une équipe ne naît pas par-dessus un code.
 
-**Il pose un `workflow.md` de départ**, le fichier des faits commun à tous les
-agents (comment procéder : les gestes qu'on ne redécouvre pas), marqué
-« À REMPLIR » : tant que la marque y est — ou que le fichier est vide — le briefing
-l'annonce **À RENSEIGNER**. Son contenu vient du travail, pas du gabarit : il
-s'écrit puis se tient à jour comme les autres faits, à la demande de l'humain
-(` # fact-ok`) ; la garde de commit l'accepte sans ` # fact-neuf`. Un fichier
-existant n'est jamais écrasé.
+**Il ne pose que la base des faits** (depuis le 21/12/2026) : une fiche — la
+stack, l'architecture, les règles, la façon de procéder (`workflow.md`) — naît
+avec son premier fait, jamais en gabarit. En équipe, les rôles en plus, et les
+règles seulement quand un OPS ferme la Production. Un fichier existant n'est
+jamais écrasé.
 
 ## Ce qu'il ne fait pas, et le dit
 

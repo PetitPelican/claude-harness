@@ -60,7 +60,8 @@ def noms_fact():
     return socle.faits_tous()
 
 
-NOMS_MIND = ["state.md", "todo.md"]
+# `todo-fait.md` : l'archive écrite par `harnais parcours range --go` (lot 1.9).
+NOMS_MIND = ["state.md", "todo.md", "todo-fait.md"]
 
 CHAMPS_REQUIS = ["maj", "cap", "jalon"]
 CHAMPS_REQUIS_FACT = ["maj", "sante", "jalon"]
@@ -258,6 +259,106 @@ def indexe(g, chemin):
     return out if rc == 0 else None
 
 
+def fichier_de_secrets(chemin):
+    """Un fichier qui ne se versionne jamais : ceux du coffre, sauf `.mcp.json`
+    — les réglages MCP d'un projet se versionnent, et une clé qu'ils porteraient
+    est vue par le contenu, comme partout."""
+    import coffre
+    return coffre.fichier_secret(chemin) and chemin.replace("\\", "/").rsplit("/", 1)[-1] != ".mcp.json"
+
+
+def _avec_a(cmd):
+    """`git commit -a` / `--all` : le commit prend aussi les fichiers suivis non
+    indexés. Lu largement — un `-a` dans un message ne fait que juger plus."""
+    import re
+    return re.search(r"\bcommit\b.*?(?:\s-[A-Za-z]*a[A-Za-z]*(?=\s|\Z)|\s--all\b)",
+                     cmd, re.S) is not None
+
+
+def _ajouts(texte):
+    """`{fichier: [lignes ajoutées]}` d'un diff unifié. L'en-tête `+++ ` ne se lit
+    qu'entre `diff --git` et le premier `@@` : plus loin, c'est une ligne ajoutée
+    qui commence par `++ `. Git termine par une tabulation le nom qui porte une
+    espace."""
+    r, f, tete = {}, None, False
+    for l in _lignes(texte):
+        if l.startswith("diff --git "):
+            f, tete = None, True
+        elif tete and l.startswith("@@"):
+            tete = False
+        elif tete and l.startswith("+++ "):
+            f = l[4:].rstrip("\t")
+            f = None if f == "/dev/null" else (f[2:] if f.startswith("b/") else f)
+        elif not tete and l.startswith("+") and f is not None:
+            r.setdefault(f, []).append(l[1:])
+    return r
+
+
+def juge_contenu(g, cmd):
+    """LOT 6 — LE CROCHET AVANT COMMIT COMMUN (21/12/2026). Ce que le commit FERAIT
+    ENTRER, jamais ce qu'il retire : retirer une fuite doit toujours passer.
+
+    1. un fichier de secrets (`.env`, `.envrc`, `.…secrets/`) — sans échappatoire ;
+    2. une clé en clair dans une ligne ajoutée, aux formes du coffre — la valeur
+       n'est jamais recopiée, seulement sa sorte, son fichier et son empreinte ;
+       ` # cle-publique` l'ouvre (une clé faite pour partir dans l'app) ;
+    3. des marques de conflit (`<<<<<<<` ET `>>>>>>>` dans le même fichier) — un
+       titre souligné de `=======` n'en est pas un ; ` # conflit-voulu` l'ouvre
+       (une doc ou un essai qui doit les porter).
+
+    Avant les règles de la mémoire, et `mind-ok` ne les lève pas. Fail-open : git
+    qui échoue ne juge rien. Pas jugé : `git commit <chemin>` (les chemins nommés
+    sur la ligne), comme le reste de cette garde."""
+    import re
+    sources = [["diff", "--cached"]] + ([["diff"]] if _avec_a(cmd) else [])
+    noms, ajouts = [], {}
+    for s in sources:
+        base = ["-c", "core.quotepath=off"] + s
+        rc, out = g.run(base + ["--name-only", "--diff-filter=d"])
+        if rc == 0:
+            noms += [f for f in (x.strip(BLANCS) for x in _lignes(out)) if f]
+        rc, out = g.run(base + ["-U0", "--no-color", "--no-ext-diff", "--no-textconv"])
+        if rc == 0:
+            for f, ls in _ajouts(out).items():
+                ajouts.setdefault(f, []).extend(ls)
+
+    secrets = sorted(set(f for f in noms if fichier_de_secrets(f)))
+    if secrets:
+        return ("mind-guard : ce commit ferait entrer un fichier de secrets (%s). Ces fichiers "
+                "ne se versionnent jamais : une valeur commitée reste dans l'historique, même "
+                "retirée ensuite. Retire-le de l'index (`git rm --cached <fichier>`), ajoute-le "
+                "à `.gitignore`, puis recommite. Un gabarit sans valeurs se nomme `.env.example`."
+                % echantillon(secrets, 4))
+
+    if not autorise(cmd, "cle-publique"):
+        import coffre
+        vues = []
+        for f in sorted(ajouts):
+            t = "\n".join(ajouts[f])
+            if any(i in t for i in coffre.INDICES):
+                vues += ["%s dans %s (empreinte %s)" % (s, f, e) for s, _, e in coffre.cles(t)]
+        if vues:
+            return ("mind-guard : ce commit ferait entrer une clé en clair — %s. Une clé commitée "
+                    "reste dans l'historique, même retirée ensuite, et part avec chaque copie du "
+                    "dépôt. Remplace la valeur par une lecture du coffre ou d'une variable "
+                    "d'environnement, réindexe, puis recommite. Ne la recopie nulle part. Si c'est "
+                    "une clé publique par nature (faite pour partir dans l'app) et que le "
+                    "commanditaire l'a confirmé, ajoute ` # cle-publique` à la fin de la commande."
+                    % echantillon(vues, 3))
+
+    debut, fin = re.compile(r"^<{7}(?: |\Z)"), re.compile(r"^>{7}(?: |\Z)")
+    conflits = sorted(f for f, ls in ajouts.items()
+                      if any(debut.match(l) for l in ls) and any(fin.match(l) for l in ls))
+    if autorise(cmd, "conflit-voulu"):
+        conflits = []
+    if conflits:
+        return ("mind-guard : ce commit porte des marques de conflit non résolu (%s). Résous-les "
+                "(garde la bonne version, retire `<<<<<<<`, `=======` et `>>>>>>>`), réindexe, "
+                "puis recommite. Si le fichier doit vraiment les porter (une doc, un essai), "
+                "ajoute ` # conflit-voulu` à la fin de la commande." % echantillon(conflits, 4))
+    return None
+
+
 def lis_disque(p):
     """Le fichier tel qu'il est SUR LE DISQUE. Déportée, la mémoire n'est pas dans
     l'index du dépôt de code ; le disque est alors la seule vérité."""
@@ -447,15 +548,20 @@ def juge(entree, depart):
     rc, out = g.run(["diff", "--cached", "--name-only"])
     if rc != 0:
         return None   # pas un dépôt git, ou git indisponible
+    # Lot 6 : ce que le commit ferait entrer (clé, fichier de secrets, conflit).
+    # Avant `if not fichiers` : `git commit -a` n'a rien d'indexé et entre quand même.
+    motif = juge_contenu(g, cmd)
+    if motif is not None:
+        return motif
     fichiers = [f.strip(BLANCS) for f in _lignes(out)]
     fichiers = [f for f in fichiers if f]
     if not fichiers:
         return None   # `git commit --amend`, commit vide… : rien à juger
 
     # UN EXPERT ÉCRIT SES FAITS : c'est son métier (décision du 12/10/2026). Le fait
-    # que l'humain donne EST l'accord, et la garde de fin de tour B16 exige qu'il
-    # soit noté le jour même — lui demander ` # fact-ok` en plus, ou plafonner les
-    # noms de ses fiches libres, opposerait deux gardes sur la même écriture.
+    # que l'humain donne EST l'accord, et il se note le jour même — lui demander
+    # ` # fact-ok` en plus, ou plafonner les noms de ses fiches libres, opposerait
+    # la garde à la règle de son métier.
     import socle
     expert = socle.profil_expert()
 
@@ -524,6 +630,27 @@ def juge(entree, depart):
             return (
                 "mind-guard : ce commit ajoute un fichier d'état que le socle ne prévoit pas (%s). L'esprit d'un agent tient en deux fichiers — `state` et `todo` — et le reste se range dans `docs/`, dans les faits, ou dans la mémoire auto selon ce que c'est. Un troisième nom se demande au commanditaire. S'il l'a accordé, ajoute ` # mind-neuf` à la fin de la commande."
                 % echantillon(intrus, 4))
+
+    # UNE TÂCHE N'EST PAS UN COMPTE RENDU (lot 1.9, 21/12/2026). Mesuré le 17/12
+    # sur 41 todo : une « tâche » de 6 540 caractères, des todo de 150 Ko. Une
+    # tâche NEUVE (ou réécrite) de plus de 1 000 caractères est refusée, sans
+    # échappatoire : la résumer suffit toujours. Celles d'avant ce commit ne sont
+    # pas jugées — le rangement du parc les signale.
+    if r.prefixe_mind and d_mind is None:
+        t = r.prefixe_mind + "todo.md"
+        if t in fichiers:
+            import parcours
+            neuf = indexe(g, t)
+            rc, ancien = g.run(["show", "HEAD:" + t])
+            avant = set(parcours.taches_longues(ancien if rc == 0 else ""))
+            longues = [b for b in parcours.taches_longues(neuf or "") if b not in avant]
+            if longues:
+                import re
+                debut = re.sub(r"\s+", " ", longues[0])[:80]
+                return ("mind-guard : ce commit écrit dans `%s` %d tâche(s) de plus de 1 000 "
+                        "caractères (« %s… »). La todo dit ce qui reste à faire, pas le récit : "
+                        "résume-la en une ligne, sa preuve en une ligne de suite au plus, et mets "
+                        "le récit dans le journal, le compte rendu ou `docs/`." % (t, len(longues), debut))
 
     if autorise(cmd, "mind-ok"):
         return None

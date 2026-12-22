@@ -422,12 +422,22 @@ def droits(r):
     return (None, None)
 
 
+_AGE = re.compile(r"\b\d+ j\b")
+
+
+def cle_ligne(x):
+    """La ligne sans son âge en jours (lot 5) : « maj il y a 3 j » et « … 4 j » se
+    valent. Sans cela, chaque matin l'écart redisait des lignes où rien n'avait bougé."""
+    return _AGE.sub("N j", x)
+
+
 def ecart(avant, apres):
     """Ce qui a changé entre deux briefings, ligne à ligne, ou None s'il n'y a rien.
-    Les lignes nouvelles en entier ; les disparues, nommées par leur début."""
-    va, vp = set(avant), set(apres)
-    plus = [x for x in apres if x not in va and _trim(x)]
-    moins = [x for x in avant if x not in vp and _trim(x)]
+    Les lignes nouvelles en entier ; les disparues, nommées par leur début. L'âge en
+    jours ne compte pas comme un changement."""
+    va, vp = set(cle_ligne(x) for x in avant), set(cle_ligne(x) for x in apres)
+    plus = [x for x in apres if cle_ligne(x) not in va and _trim(x)]
+    moins = [x for x in avant if cle_ligne(x) not in vp and _trim(x)]
     if not plus and not moins:
         return None
     l = ["── Briefing · ce qui a changé depuis le dernier (le reste tient) ──"]
@@ -441,19 +451,39 @@ def ecart(avant, apres):
 _PARCOURS = re.compile(r"^(#{1,6})\s*parcours\b\s*[—–:-]?\s*(.*?)\s*#*\s*$", re.I)
 _TITRE_MD = re.compile(r"^(#{1,6})\s")
 _ETAPE = re.compile(r"^\s*[-*]\s*\[( |x|X|>|~)\]\s+(.+?)\s*$")
-_SORTIE = re.compile(r"\s+[—–-]\s+sortie\s*:\s*", re.I)
+# Les champs d'une étape (lot 1.2) : « — sortie : », « — contrôle : `cmd` » (ou
+# « aucun (raison) » pour une étape de jugement), « — savoir-faire : nom ».
+_CHAMP = re.compile(r"\s+[—–-]\s+(sortie|contr[ôo]le|savoir-faire)\s*:\s*", re.I)
+_CHAMPS = {"sortie": "sortie", "controle": "controle", "contrôle": "controle",
+           "savoir-faire": "savoir_faire"}
+_AUCUN = re.compile(r"^aucun\b\s*[(:—–-]?\s*(.*?)\s*\)?\s*$", re.I)
 
 
-def parcours_todo(texte):
-    """LA TODO EST UN PARCOURS (0.20.12). Sa section `## Parcours — <chantier>`
-    range le chantier en cours en étapes, chacune une tâche `- [ ]`, sa sortie
-    après « — sortie : ». L'étape en cours est la première marquée `[>]` ou `[~]`,
-    sinon la première à faire. Rend `(nom, i, n, étape, sortie)` — `i` None quand
-    tout est coché —, ou None sans section ou sans étape."""
+def _etape(etat, brut, ligne):
+    lib = re.sub(r"^\d+[.)]\s*", "", brut.replace("**", "")).strip()
+    morceaux = _CHAMP.split(lib)
+    e = {"etat": etat, "libelle": morceaux[0].strip(), "sortie": None, "controle": None,
+         "jugement": None, "savoir_faire": None, "ligne": ligne}
+    for k in range(1, len(morceaux) - 1, 2):
+        cle, v = _CHAMPS[morceaux[k].lower()], morceaux[k + 1].strip()
+        if cle == "controle":
+            a = _AUCUN.match(v)
+            if a:
+                e["jugement"] = a.group(1) or "aucun"
+                continue
+            v = v.strip("`").strip()
+        e[cle] = v or None
+    return e
+
+
+def etapes_todo(texte):
+    """Les étapes de la section « Parcours » de la todo, champ par champ :
+    `(nom, [ {etat, libelle, sortie, controle, jugement, savoir_faire, ligne} ])`,
+    `ligne` comptée depuis 0 ; ou None sans section ou sans étape."""
     niv = None
     nom = ""
     etapes = []
-    for l in _lignes(texte or ""):
+    for k, l in enumerate(_lignes(texte or "")):
         if niv is None:
             m = _PARCOURS.match(l)
             if m:
@@ -464,18 +494,34 @@ def parcours_todo(texte):
             break
         m = _ETAPE.match(l)
         if m:
-            etapes.append((m.group(1), m.group(2)))
-    if not etapes:
+            etapes.append(_etape(m.group(1), m.group(2), k))
+    return (nom, etapes) if etapes else None
+
+
+def en_cours(etapes):
+    """L'indice de l'étape en cours : la première `[>]` ou `[~]`, sinon la
+    première à faire ; None quand tout est coché."""
+    i = next((k for k, e in enumerate(etapes) if e["etat"] in (">", "~")), None)
+    if i is None:
+        i = next((k for k, e in enumerate(etapes) if e["etat"] == " "), None)
+    return i
+
+
+def parcours_todo(texte):
+    """LA TODO EST UN PARCOURS (0.20.12). Sa section `## Parcours — <chantier>`
+    range le chantier en cours en étapes, chacune une tâche `- [ ]`, sa sortie
+    après « — sortie : ». L'étape en cours est la première marquée `[>]` ou `[~]`,
+    sinon la première à faire. Rend `(nom, i, n, étape, sortie)` — `i` None quand
+    tout est coché —, ou None sans section ou sans étape. Les champs contrôle et
+    savoir-faire (lot 1.2) sont dans `etapes_todo`."""
+    p = etapes_todo(texte)
+    if p is None:
         return None
-    n = len(etapes)
-    i = next((k for k, (c, _) in enumerate(etapes) if c in (">", "~")), None)
+    nom, etapes = p
+    i = en_cours(etapes)
     if i is None:
-        i = next((k for k, (c, _) in enumerate(etapes) if c == " "), None)
-    if i is None:
-        return (nom, None, n, None, None)
-    lib = re.sub(r"^\d+[.)]\s*", "", etapes[i][1].replace("**", "")).strip()
-    morceaux = _SORTIE.split(lib, 1)
-    return (nom, i + 1, n, morceaux[0].strip(), morceaux[1].strip() if len(morceaux) > 1 else None)
+        return (nom, None, len(etapes), None, None)
+    return (nom, i + 1, len(etapes), etapes[i]["libelle"], etapes[i]["sortie"])
 
 
 def ligne_parcours(md, r=None):
@@ -488,16 +534,23 @@ def ligne_parcours(md, r=None):
     `sortie:`, `maj:`. Sans l'une ni l'autre, la ligne demande d'écrire le
     chantier en cours — seulement s'il y a une todo."""
     todo = os.path.join(md, "todo.md")
-    p = parcours_todo(lis(todo))
+    p = etapes_todo(lis(todo))
     if p is not None:
-        nom, i, n, etape, sortie = p
+        nom, etapes = p
         nom = nom or "todo"
+        n = len(etapes)
+        i = en_cours(etapes)
         if i is None:
             return ("parcours: %s · fini (%d/%d) — ferme la section « Parcours » de la todo, "
                     "ou ouvre le chantier suivant" % (nom, n, n))
-        l = "parcours: %s · étape %d/%d %s" % (nom, i, n, etape)
-        if sortie:
-            l += " — sortie : %s" % sortie
+        e = etapes[i]
+        l = "parcours: %s · étape %d/%d %s" % (nom, i + 1, n, e["libelle"])
+        if e["sortie"]:
+            l += " — sortie : %s" % e["sortie"]
+        if e["controle"]:
+            l += " — contrôle : `%s`" % e["controle"]
+        if e["savoir_faire"]:
+            l += " — savoir-faire : %s" % e["savoir_faire"]
         try:
             j = int((time.time() - os.path.getmtime(todo)) // 86400)
         except OSError:
@@ -514,53 +567,41 @@ def ligne_parcours(md, r=None):
     return l
 
 
-def todo_en_retard(md, r):
-    """UNE TODO QUI N'EST PAS TENUE (17/12/2026, demande de l'humain : « certaines todo
-    ne sont pas tenues à jour par les agents »). Compte les commits arrivés après la
-    dernière écriture de la todo, dans le dépôt de l'agent (limité à son dossier)
-    et dans ses copies de code (`code*/`) ; un commit qui porte la todo elle-même ne
-    compte pas, ni ceux de la demi-heure qui suit son écriture. Fail-open : sans
-    git, ou au moindre accroc, rien."""
-    import subprocess
-    todo = os.path.join(md, "todo.md")
-    try:
-        t0 = os.path.getmtime(todo)
-    except OSError:
-        return None
-    depots = [(r, r)]
-    try:
-        depots += [(os.path.join(r, d), None) for d in sorted(os.listdir(r))
-                   if d.startswith("code") and os.path.exists(os.path.join(r, d, ".git"))]
-    except OSError:
-        pass
-    n = 0
-    vus = set()
-    for d, limite in depots:
-        cmd = ["git", "-C", d, "log", "-200", "--format=%x01%H %ct", "--name-only"]
-        if limite is not None:
-            cmd += ["--", "."]
-        try:
-            o = subprocess.run(cmd, capture_output=True, timeout=5)
-        except (OSError, subprocess.SubprocessError):
+REDITE_MAX = 300
+REDITES_GARDEES = 100
+
+
+def compte_redites(redites, lignes, quand):
+    """LOT 5 : CHAQUE LIGNE QUE L'ÉCART REDIT EST COMPTÉE, par sa clé sans âge. Une
+    ligne qui part et revient sans que rien ne la règle est une alarme sans effet ;
+    la mesure donne celles redites plus de trois fois. L'étape du parcours, redite
+    à chaque message par construction (lot 1.1), et les « retiré : » n'en sont pas."""
+    import attente
+    r = dict(redites)
+    for x in lignes:
+        if not _trim(x) or x.startswith("retiré : ") or x.startswith("parcours: "):
             continue
-        if o.returncode != 0:
-            continue
-        for bloc in o.stdout.decode("utf-8", "replace").split("\x01")[1:]:
-            tete, _, fichiers = bloc.partition("\n")
-            h, _, ct = tete.partition(" ")
-            if h in vus or not ct.strip().isdigit():
-                continue
-            vus.add(h)
-            if int(ct) <= t0 + 1800:
-                continue
-            if any(os.path.basename(f.strip()) == "todo.md" for f in fichiers.split("\n") if f.strip()):
-                continue
-            n += 1
-    if not n:
+        c = cle_ligne(x).strip()
+        k = attente.sha16(c)[:12]
+        e = r.get(k) if isinstance(r.get(k), dict) else {}
+        n = e.get("n") if isinstance(e.get("n"), int) else 0
+        r[k] = {"n": n + 1, "ligne": c[:120], "quand": quand}
+    if len(r) > REDITES_GARDEES:
+        garde = sorted(r.items(), key=lambda kv: kv[1].get("quand") or 0)[-REDITES_GARDEES:]
+        r = dict(garde)
+    return r
+
+
+def etape_a_redire(r):
+    """La ligne du parcours à redire à chaque message, ou None : seulement une
+    étape en cours (pas « aucun », pas « fini »), plafonnée à REDITE_MAX."""
+    try:
+        l = ligne_parcours(mind_de(r, memoire.resous(r)), r)
+    except Exception:       # noqa — une todo illisible ne coupe pas le message
         return None
-    j = int((time.time() - t0) // 86400)
-    return ("todo en retard : %d commit(s) depuis sa dernière écriture, il y a %d j — avant tout, "
-            "relis-les, coche ce qui est fait et remets l'étape du parcours" % (n, j))
+    if not l or not l.startswith("parcours: ") or " · étape " not in l:
+        return None
+    return l if len(l) <= REDITE_MAX else l[:REDITE_MAX - 1] + "…"
 
 
 def _ligne_page_parcours(md):
@@ -717,56 +758,6 @@ def memoire_a_ranger(r):
             "Rien n'est jamais effacé." % (len(froides), len(notes), MEM_DORMANT_J, servies))
 
 
-def faits_perimes(ou):
-    """LA LOI DES QUATRE SEMAINES, CODÉE — et graduée par nature.
-
-    « Un fait non revérifié depuis 4 semaines est présumé faux » : première règle
-    des consignes de la machine, et jusqu'au 11/09/2026 rien ne l'appliquait —
-    un fait établi en juillet se servait ici comme s'il avait été mesuré le
-    matin même.
-
-    DEUX DATES, ET ELLES NE DISENT PAS LA MÊME CHOSE.
-    · une section qui porte sa ligne d'établissement, sous son titre — la même
-      que celle d'une note : `> **mesuré** · 11/09/2026 — …` — donne le jour où
-      ELLE a été établie, et son niveau : une supposition est une croyance et
-      tient deux fois moins longtemps ;
-    · sinon le fichier donne la date de son dernier enregistrement. C'est une
-      RÉVISION, pas une revérification, et la ligne le dit comme ça.
-    Un fichier jamais enregistré n'a pas d'âge : l'absence de preuve n'est pas
-    une péremption — la leçon du curateur vaut ici aussi.
-
-    UN SEUL PROCESSUS GIT pour tous les fichiers : ce hook tient en 100 ms, et
-    l'audit du 10/09 l'avait ramené de dix-neuf processus à trois.
-    """
-    import nature
-    noms = [n for n in fact() if os.path.isfile(os.path.join(ou, n))]
-    if not noms:
-        return None
-    dates = derniers_enregistrements(ou, noms)
-    aujd = _aujourdhui()
-    perimes = []
-    for nom in noms:
-        for (titre, niveau, quand) in etablissements(lis(os.path.join(ou, nom))):
-            nat = nature.de(nature.Maison.Faits, niveau, None)[0]
-            age = aujd - quand
-            if float(age) > nature.duree(nat, nature.PEREMPTION_FAIT_J):
-                quoi = "supposition" if nat == nature.Nature.Croyance else "établi"
-                perimes.append("%s › %s (%s, %d j)" % (nom, titre, quoi, age))
-        d = dates.get(nom)
-        if d is not None:
-            age = aujd - d
-            if float(age) > nature.PEREMPTION_FAIT_J:
-                perimes.append("%s (%d j sans révision)" % (nom, age))
-    if not perimes:
-        return None
-    n = len(perimes)
-    vus = perimes[:3]
-    if n > 3:
-        vus.append("… et %d autre(s)" % (n - 3))
-    return ("faits  : %d présumé(s) faux — un fait non revérifié depuis 4 semaines "
-            "l'est, une supposition dès 2.\n         %s" % (n, " · ".join(vus)))
-
-
 def etablissements(t):
     """Les sections qui portent leur ligne d'établissement dans les cinq lignes
     sous leur titre : (titre, niveau, jour)."""
@@ -921,7 +912,7 @@ def retard(r):
             return None
     principal = memoire.racine_depot(r)
     if principal is None:
-        return None
+        return _retard_sans_principal(r)
     o = _git_sortie(r, ["rev-parse", "--show-toplevel"])
     if o is None:
         return None
@@ -937,6 +928,10 @@ def retard(r):
     re_f = _trim(o[1])
     if not re_f or re_f == "HEAD":
         return None
+    return _compte_retard(ici, re_f)
+
+
+def _compte_retard(ici, re_f):
     n = _git_sortie(ici, ["rev-list", "--count", "HEAD.." + re_f])
     if n is None or n[0] != 0:
         return None
@@ -945,6 +940,24 @@ def retard(r):
     except ValueError:
         c = 0
     return (c, re_f) if c > 0 else None
+
+
+def _retard_sans_principal(r):
+    """LE CODE EST UN ARBRE DE TRAVAIL D'UN DÉPÔT NU (20/12/2026) : il n'y a pas
+    de copie principale à qui se comparer, et la ligne « copie en retard » ne
+    sortait donc jamais — chez quatre équipes réelles sur cinq. La référence
+    est alors la branche que le dépôt nu désigne lui-même (son `HEAD`), celle
+    où les agents versent leur travail. Hors de tout dépôt : rien."""
+    g = _git_sortie(r, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    if g is None or g[0] != 0 or not _trim(g[1]):
+        return None
+    o = _git_sortie(r, ["--git-dir=" + _trim(g[1]), "symbolic-ref", "--short", "-q", "HEAD"])
+    if o is None or o[0] != 0:
+        return None
+    re_f = _trim(o[1])
+    if not re_f:
+        return None
+    return _compte_retard(r, re_f)
 
 
 def cale(s, n):
@@ -1093,14 +1106,11 @@ def compose(r, projet, session):
     pfx_mind = prefixe_affiche(md, r, ".mind/") if brain else ".mind/"
     ou_cap = (pfx_fact + "base.md") if pfx_fact is not None else (pfx_mind + "state.md")
     j = jours(champ(e, "maj") or "")
-    if j is None:
-        frais = "EN-TÊTE ILLISIBLE"
-    elif j <= 7:
-        frais = "à jour"
-    elif j <= 28:
-        frais = "TIÈDE"
-    else:
-        frais = "PÉRIMÉ"
+    # PLUS D'ALARME DE FRAÎCHEUR (lot 3.5) : « TIÈDE », « PÉRIMÉ » sonnaient à
+    # chaque message sans que rien ne bouge. C'est la garde de clôture (B22) qui
+    # exige l'état à jour, quand un chantier se ferme. L'âge reste dit ; un
+    # en-tête illisible aussi, c'est une panne.
+    frais = "EN-TÊTE ILLISIBLE" if j is None else "maj il y a %d j" % j
     nom_r = _nom(r)
     if projet is not None and not _meme(projet, r):
         titre = "%s · %s" % (_nom(projet), nom_r)
@@ -1108,15 +1118,15 @@ def compose(r, projet, session):
         titre = nom_r
     l.append("── Briefing d'entrée · %s ─ relu à l'instant, jamais recopié ──" % titre)
     l.append("cap    : %s" % (cap if cap is not None else "AUCUN `cap:` déclaré dans %s" % ou_cap))
-    l.append("état   : %s%s · santé %s · jalon : %s" % (
-        frais, (" (%d j)" % j) if j is not None else "",
-        champ(e, "sante") or "—", champ(e, "jalon") or "—"))
+    l.append("état   : %s · santé %s · jalon : %s" % (
+        frais, champ(e, "sante") or "—", champ(e, "jalon") or "—"))
+    # LOT 5 (21/12/2026) : UNE ALARME MÈNE À UNE GARDE OU DISPARAÎT. « parcours:
+    # aucun » et « todo en retard » sonnaient à chaque briefing sans rien exiger ;
+    # B20 exige l'étape quand du travail sort, B1 la todo quand un commit la
+    # devance. `harnais parcours` et la mesure disent encore « aucun ».
     lp = ligne_parcours(md, r)
-    if lp is not None:
+    if lp is not None and not lp.startswith("parcours: aucun"):
         l.append(lp)
-    lr = todo_en_retard(md, r)
-    if lr is not None:
-        l.append(lr)
 
     texte_todo = lis(os.path.join(md, "todo.md"))
     att = attentes(texte_todo, avec_qui=True)
@@ -1164,20 +1174,23 @@ def compose(r, projet, session):
     if m is not None:
         l.extend(m.split("\n"))
     if faits is not None:
-        f = faits_perimes(faits)
-        if f is not None:
-            l.extend(f.split("\n"))
-    # LE PROFIL EXPERT SE DIT, et le juge muet aussi (12/10/2026).
+        # LA PÉREMPTION N'EST PLUS DITE ICI (lot 3.3) : elle se dit à la lecture
+        # du fait (`usage` → `faits.dit_a_la_lecture`), une fois par session.
+        # LES FAITS PROPOSÉS (lot 3.2) : dits, sans exiger la question — c'est la
+        # garde de fin de chantier qui l'exige, dans un tour ouvert par l'humain.
+        import faits as _fm
+        _cs = _fm.en_attente(faits, _fm._agent())
+        if _cs:
+            l.append("faits  : %d proposé(s) en attente — l'humain les tranche aux boutons en fin "
+                     "de chantier (`harnais faits candidats`)." % len(_cs))
+    # LE PROFIL EXPERT SE DIT (12/10/2026). Depuis le retrait du juge des faits
+    # (20/12/2026), la ligne ne promet plus une vérification que personne ne fait.
     import socle as _s
     if _s.profil_expert() and faits is not None:
         l.append("profil : expert — un fait que l'humain donne se note LE TOUR MÊME dans tes "
                  "fiches (date + source : dit, lu, supposé) ; ce qui identifie quelqu'un, "
-                 "dans le registre local. La fin de tour le vérifie.")
-        import experts
-        for rp in (experts.rappel(os.path.join(_s.socle(), "attente")),
-                   experts.trop_de_fiches(faits)):
-            if rp is not None:
-                l.append(rp)
+                 "dans le registre local. Aucune machine ne relit tes fiches pour toi : la "
+                 "fin de tour vérifie seulement que le registre reste hors du dépôt.")
 
     lignes = equipe(r, projet, session)
     if lignes:
@@ -1246,23 +1259,24 @@ def compose(r, projet, session):
         fichiers.append(("rules.md", "ce qu'on ne franchit pas"))
         fichiers.append(("architecture.md", "comment c'est agencé, les frontières"))
         # COMMUN À TOUS LES AGENTS (décision du 12/10/2026 : un fichier workflow.md
-        # dans fact, pour tous les agents).
-        # Annoncé ABSENT quand il manque, comme les quatre autres : c'est ce qui
-        # pousse à l'écrire. Avant ce jour il n'était listé que s'il existait.
+        # dans fact, pour tous les agents). Listé dès qu'il porte un fait ; plus
+        # annoncé ABSENT depuis le lot 3.1 (voir plus bas).
         if faits is not None:
             fichiers.append(("workflow.md", "comment procéder : les gestes qu'on ne redécouvre pas"))
     for (nom, quoi) in fichiers:
         chemin = socle.chemin_affiche(r, os.path.join(ou, nom))
-        s = sommaire(os.path.join(ou, nom), 7)
-        if os.path.isfile(os.path.join(ou, nom)) and a_renseigner(os.path.join(ou, nom)):
-            # POSÉ MAIS VIDE (décision du 12/10/2026 : un fichier vide est à
-            # renseigner et à mettre à jour, comme tous les fichiers de fact).
-            # Un fichier vide n'est pas ABSENT — il existe — et un gabarit encore
-            # marqué « À REMPLIR » ne dit rien non plus : dans les deux cas
-            # l'agent doit l'écrire, puis le tenir à jour.
-            l.append("  %s À RENSEIGNER — %s : à remplir, puis à tenir à jour."
-                     % (cale(chemin, colonne), quoi))
-        elif s is None:
+        p_ = os.path.join(ou, nom)
+        # UNE FICHE NAÎT AVEC SON PREMIER FAIT (lot 3.1, plan approuvé le
+        # 20/12/2026). Seule la base est annoncée absente ; une autre fiche,
+        # absente ou jamais remplie, n'a rien à faire lire : elle n'est pas listée,
+        # et ne sonne plus « À RENSEIGNER » chaque matin (39 % du parc). Une fiche
+        # à moitié remplie — un fait, et une marque « À REMPLIR » restée — l'est.
+        if nom not in socle.FAITS_NAISSANCE:
+            import faits as _faits
+            if not os.path.isfile(p_) or _faits.jamais_remplie(p_):
+                continue
+        s = sommaire(p_, 7)
+        if s is None:
             l.append("  %s ABSENT — %s : personne ne le sait." % (cale(chemin, colonne), quoi))
         else:
             n, titres = s
@@ -1406,9 +1420,10 @@ def cadre_pair(prompt):
     l'humain ouvrira », en liste, sans les poser. Une question aux boutons
     attend l'humain dans la session : c'est là qu'il la trouve.
     """
-    if "<cross-session-message" not in prompt:
+    if not any(e in prompt for e in socle.ENVELOPPES_PAIR):
         return None
-    m = re.search(r'from-name="([^"]{0,60})"', prompt)
+    # `from-name` chez Claude Code, `nom` chez HUD.
+    m = re.search(r'(?:from-name|\snom)="([^"]{0,60})"', prompt)
     nom = m.group(1) if m else "une autre session"
     nom = "".join(c for c in nom
                   if not (c < " " or "\x7f" <= c <= "\x9f") and c != "`")
@@ -1551,6 +1566,23 @@ def _main(entree):
                     "oui" if attente.texte_cible(prompt) is not None else "non"))
         except OSError:
             pass
+        # LA DEMANDE D'ORIGINE (lot 4.4) : les mots de l'humain, notés hors du
+        # dépôt, pour que le verdict les cite au lieu du plan réécrit en chemin.
+        # Une panne du registre se dit et laisse le briefing partir.
+        import demandes
+        try:
+            demandes.au_message(ancre, prompt, charge.get("session_id"))
+        except (OSError, ValueError) as e:
+            sys.stderr.write("briefing : demande non notée — %s: %s\n" % (type(e).__name__, e))
+    # L'ÉTAPE EN COURS, À CHAQUE MESSAGE (lot 1, 21/12/2026). L'écart seul ne la
+    # redisait que quand elle changeait : sur une longue tâche, elle sortait du
+    # contexte récent et le but avec elle. Une ligne, plafonnée, avant tout retour
+    # anticipé ; ni « aucun » (un conseil, dit à l'ouverture) ni « fini » (dit une fois).
+    etape = None
+    if evenement == "UserPromptSubmit" and r is not None:
+        etape = etape_a_redire(r)
+        if etape is not None:
+            signaux.append(etape)
     if evenement == "UserPromptSubmit":
         depuis = 0.0
         try:
@@ -1590,15 +1622,24 @@ def _main(entree):
     # lui-même, qui venait d'écrire sa mémoire de travail. Le briefing complet part
     # à l'ouverture ; ensuite, seules les lignes qui ont changé, et rien du tout
     # quand rien n'a changé à l'écran.
+    redites = {}
+    try:
+        v0 = json.loads(lis(etat) or "{}")
+    except ValueError:
+        v0 = {}
+    if isinstance(v0, dict) and isinstance(v0.get("redites"), dict):
+        redites = v0["redites"]
     if evenement == "UserPromptSubmit":
-        avant = None
-        try:
-            v = json.loads(lis(etat) or "{}")
-            avant = v.get("lignes") if isinstance(v, dict) else None
-        except ValueError:
-            pass
+        avant = v0.get("lignes") if isinstance(v0, dict) else None
         if isinstance(avant, list) and all(isinstance(x, str) for x in avant):
             texte = ecart(avant, texte.split("\n"))
+            if texte is not None and etape is not None:
+                # Déjà redite en tête : ni deux fois, ni l'ancienne « retirée ».
+                garde = [x for x in texte.split("\n")[1:]
+                         if not x.startswith("parcours: ") and not x.startswith("retiré : parcours: ")]
+                texte = "\n".join(texte.split("\n")[:1] + garde) if garde else None
+        if texte is not None:
+            redites = compte_redites(redites, texte.split("\n")[1:], maintenant())
     try:
         os.makedirs(os.path.dirname(etat), exist_ok=True)
     except OSError:
@@ -1616,7 +1657,8 @@ def _main(entree):
             f.write(socle.json_python({"derniere": maintenant(),
                                        "evenement": evenement,
                                        "version": version_annoncee(),
-                                       "lignes": complet.split("\n")}))
+                                       "lignes": complet.split("\n"),
+                                       "redites": redites}))
     except OSError:
         pass
     rends_le_tour(ancre)

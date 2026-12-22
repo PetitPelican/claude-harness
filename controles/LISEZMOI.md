@@ -30,9 +30,10 @@ programme de référence rendait, gardé sous forme de données dans `temoins/`.
 ce qui a rendu le retour en Python possible sans refaire les preuves : le juge ne
 dépend d'aucun langage. Les autres jugent autre chose : le relecteur, la conversion
 en équipe, le canal de déploiement, la forme des projets réels, la fin de tour
-muette, la mémoire partagée à deux, **la garde des faits des experts**
-(`faits-experts.sh`, nouveau le 12/10/2026 : douze garanties et un témoin, avec
-un faux juge — le vrai modèle n'est jamais appelé dans un contrôle), **la forme
+muette, la mémoire partagée à deux, **la garde des experts**
+(`faits-experts.sh` : huit garanties sur le registre local, et un faux `claude`
+qui ne doit jamais être appelé — le juge des faits a été retiré le 20/12/2026),
+**la forme
 « un dossier par agent »** de bout en bout par le lanceur (`equipe-v3.py`,
 nouveau le 14/10/2026 : déménagement, garde de commit, garde des copies, page
 d'équipe — chaque garantie avec son témoin), et la documentation elle-même

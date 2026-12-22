@@ -132,6 +132,23 @@ class Essais(unittest.TestCase):
         self.assertEqual(juge(d, ins)[0], "sans-agent")
         retire(d)
 
+    def test_seule_la_base_est_exigee(self):
+        """Lot 3.1 (21/12/2026) : une fiche naît avec son premier fait. Un projet
+        qui n'a que sa base est complet ; sans sa base, il ne l'est pas."""
+        d = brain_mono("base-seule")
+        self.addCleanup(retire, d)
+        for f in socle.FAITS_MONO:
+            if f != "base.md":
+                os.remove(os.path.join(d, "brain/fact", f))
+        v = courante()
+        trace(d, v)
+        ins = inscrit([d], v)
+        self.assertEqual(juge(d, ins)[0], "ok", "une fiche sans fait compte comme manquante")
+        os.remove(os.path.join(d, "brain/fact/base.md"))
+        x, c = juge(d, ins)
+        self.assertEqual(x, "incomplet")
+        self.assertIn("brain/fact/base.md", c)
+
     def test_le_retard_se_juge_contre_la_version_inscrite(self):
         """La référence est ce qui est INSCRIT : c'est ce que l'agent chargera."""
         d = brain_mono("retard")
@@ -222,7 +239,10 @@ class Essais(unittest.TestCase):
         ins = inscrit([ags[0], ags[1]], v)
         h = harnais(d, ins)
         self.assertEqual(verdict(h)[0], "ok")
-        self.assertTrue("faits 5/5" in jauge(h) and "état 4/4" in jauge(h), jauge(h))
+        # Lot 3.1 : plus de dénominateur — une fiche naît avec son premier fait,
+        # la jauge compte celles qui existent.
+        self.assertTrue(("faits %d ·" % len(socle.faits_tous())) in jauge(h) and "état 4/4" in jauge(h),
+                        jauge(h))
         x, c = juge(d, inscrit([ags[0]], v))
         self.assertEqual(x, "non-inscrit")
         self.assertTrue(c.startswith("Beta : "), "l'agent en défaut est nommé : %s" % c)

@@ -104,7 +104,7 @@ T = [("compteur d'usage",      "diff-usage.py"),
      ("plus rien vers les Rappels", "sans-rappels.sh"),
     ("mémoire partagée à deux", "synchro.sh"),
     ("un dossier par agent", "equipe-v3.py"),
-    ("faits des experts", "faits-experts.sh"),
+    ("experts : registre local, plus de juge", "faits-experts.sh"),
      ("renvois de fin de tour",  "renvois.sh"),
      ("canal Notion",            "notion.sh"),
      ("doc et code",             "doc-code.sh"),
@@ -263,15 +263,65 @@ def temoin_affichage_preuve():
     return None
 
 
+# ── LE TROISIÈME VERDICT : « PAS MESURÉ » (20/12/2026) ───────────────────────
+#
+# Un contrôle qui ne PEUT PAS tourner sur ce poste — l'outil qu'il joue pour de
+# vrai n'y est pas installé, le programme témoin est celui d'un autre système —
+# n'a ni réussi ni échoué. Le compter « écart » rendait le banc rouge à vie sur
+# un poste entier, donc illisible : seize écarts dont treize ne disaient rien du
+# paquet, et le vrai se perdait dedans. Le compter « OK » serait mentir.
+#
+#   · tout le contrôle : il sort avec le code PAS_MESURE et une ligne qui
+#     commence par « PAS MESURÉ : » et dit pourquoi. Le code SANS la ligne est un
+#     écart : on ne se dispense pas sans raison écrite ;
+#   · une garantie seulement : il sort normalement et écrit une ligne
+#     « PAS MESURÉ ICI : … ». Elle est recopiée au verdict et comptée.
+#
+# Rien de tout cela n'est du vert : le verdict porte les deux comptes, et une
+# publication se décide sur un banc où ce qui n'est pas mesuré ici l'a été
+# ailleurs.
+PAS_MESURE = 77
+MARQUE_PM, MARQUE_PM_ICI = "PAS MESURÉ : ", "PAS MESURÉ ICI : "
+
+
+def classe(code, sortie):
+    """`(état, raisons)` — état : "OK", "ÉCART" ou "PAS MESURÉ" ; raisons : les
+    lignes « pas mesuré » du contrôle, entières ou partielles."""
+    lignes = [ANSI.sub("", l).strip() for l in sortie.splitlines()]
+    entier = [l[len(MARQUE_PM):].strip() for l in lignes if (l + " ").startswith(MARQUE_PM)]
+    partiel = [l[len(MARQUE_PM_ICI):].strip() for l in lignes if l.startswith(MARQUE_PM_ICI)]
+    if code == PAS_MESURE:
+        if entier and all(entier):
+            return "PAS MESURÉ", entier
+        return "ÉCART", []
+    return ("OK" if code == 0 else "ÉCART"), [x for x in partiel if x]
+
+
+def temoin_pas_mesure():
+    """QUATRE CAS. Le verdict « pas mesuré » est une porte de sortie : elle ne
+    doit s'ouvrir que sur une raison écrite, et jamais avaler un écart."""
+    if classe(PAS_MESURE, "PAS MESURÉ : outil absent\n") != ("PAS MESURÉ", ["outil absent"]):
+        return "témoin cassé : un contrôle qui se déclare pas mesuré, avec sa raison, n'est pas reconnu"
+    for muet in ("", "tout va bien\n", "PAS MESURÉ : \n", "PAS MESURÉ :\n"):
+        if classe(PAS_MESURE, muet)[0] != "ÉCART":
+            return "témoin cassé : le code « pas mesuré » SANS raison écrite ne compte pas comme un écart"
+    if classe(1, "PAS MESURÉ : outil absent\n")[0] != "ÉCART":
+        return "témoin cassé : un contrôle en échec passe pour « pas mesuré » parce qu'il en écrit la ligne"
+    if classe(0, "ok\nPAS MESURÉ ICI : le témoin d'un autre système\n") != ("OK", ["le témoin d'un autre système"]):
+        return "témoin cassé : une garantie déclarée pas mesurée ici n'est pas relevée"
+    return None
+
+
 # LES INSTRUMENTS AVANT CE QU'ILS MESURENT. Ces deux témoins ne jugent pas le
 # harnais : ils jugent ce fichier-ci. Ils sont en tête parce qu'un lanceur qui
 # ment sur ses propres résultats rend tout ce qui suit sans valeur.
-casses = [m for m in (temoin_detection_source(), temoin_affichage_preuve()) if m]
+casses = [m for m in (temoin_detection_source(), temoin_affichage_preuve(), temoin_pas_mesure()) if m]
 print("%-24s %s  %s" % ("témoins du lanceur", "OK  " if not casses else "ÉCART",
                         " · ".join(casses) if casses else
                         "détection du source : 3 cas (intact / un octet non commité / "
                         "état introuvable) · "
-                        "affichage des preuves : 3 cas (reconnue / autre forme / vide)"))
+                        "affichage des preuves : 3 cas (reconnue / autre forme / vide) · "
+                        "pas mesuré : 4 cas (raison écrite / sans raison / échec / partiel)"))
 
 ecart_binaire = binaire_a_jour()
 print("%-24s %s  %s" % ("binaire livré", "OK  " if ecart_binaire is None else "ÉCART",
@@ -312,15 +362,26 @@ if panne:
 
 mauvais = (1 if casses else 0) + (1 if ecart_binaire else 0)
 resultats = []
+non_mesures, garanties_non_mesurees = 0, 0
 for nom, f in T:
-    lanceur = ["bash", str(ICI/f)] if f.endswith(".sh") else ["python3", str(ICI/f), S]
+    # `sys.executable`, pas « python3 » : le Python qui lance le banc est celui
+    # qui lance ses contrôles — un poste n'a pas toujours les deux noms.
+    lanceur = ["bash", str(ICI/f)] if f.endswith(".sh") else [sys.executable, str(ICI/f), S]
     r = subprocess.run(lanceur, capture_output=True, text=True)
-    if r.returncode != 0:
+    etat, raisons = classe(r.returncode, r.stdout)
+    if etat == "ÉCART":
         mauvais += 1
-    resultats.append((nom, r.returncode == 0, preuve(r.stdout)[:150]))
-    print("%-24s %s  %s" % (nom, "OK  " if r.returncode == 0 else "ÉCART",
-                            preuve(r.stdout)[:150]))
-    if r.returncode != 0:
+    elif etat == "PAS MESURÉ":
+        non_mesures += 1
+    else:
+        garanties_non_mesurees += len(raisons)
+    dit = " · ".join(raisons)[:150] if etat == "PAS MESURÉ" else preuve(r.stdout)[:150]
+    partielles = raisons if etat == "OK" else []
+    resultats.append((nom, etat, dit, partielles))
+    print("%-24s %-10s %s" % (nom, etat, dit))
+    for x in partielles:
+        print("    pas mesuré ici : " + x)
+    if etat == "ÉCART":
         print("    " + "\n    ".join((r.stdout + r.stderr).splitlines()[-12:]))
 print()
 # LE TOTAL COMPTE TOUT CE QUI PEUT ÊTRE EN ÉCART. Avant il annonçait `len(T)`,
@@ -328,6 +389,9 @@ print()
 # compter dans les écarts : « 1 en écart sur 13 » portait en réalité sur 14
 # vérifications. Un dénominateur faux dévalue les deux chiffres.
 print("%d contrôle(s) en écart sur %d" % (mauvais, len(T) + 2))
+if non_mesures or garanties_non_mesurees:
+    print("%d contrôle(s) et %d garantie(s) PAS MESURÉS sur ce poste — ni bons ni mauvais"
+          % (non_mesures, garanties_non_mesurees))
 
 # LE VERDICT EST ÉCRIT, DATÉ, ET RATTACHÉ AU SOURCE (audit du 11/09/2026).
 # « Quinze verts » était affirmé au présent par le mode d'emploi, obtenu la
@@ -343,11 +407,29 @@ hors_binaire = mauvais
 lignes = ["controles: verdict du %s" % __import__("datetime").datetime.now().strftime("%Y-%m-%d %H:%M"),
           "source: %s" % (source or "NON ENREGISTRÉ — ce verdict ne vaut pas preuve"),
           "ecarts: %d sur %d" % (hors_binaire, len(T) + 2),
+          "pas mesures sur ce poste: %d controle(s), %d garantie(s)" % (non_mesures, garanties_non_mesurees),
           "binaire livre: %s" % ("OK" if ecart_binaire is None else
                                  "ÉCART (%s)" % ecart_binaire),
           "temoins du lanceur: %s" % ("OK" if not casses else "ÉCART")]
-lignes += ["- %s %s · %s" % ("OK   " if ok else "ÉCART", nom, p) for nom, ok, p in resultats]
-(ICI / "verdict.txt").write_text("\n".join(lignes) + "\n")
+# LE VERDICT EST COMMITÉ, DONC PUBLIÉ (22/12/2026) : il portait le chemin du poste
+# (le dossier de l'utilisateur) et le nom d'un projet réel, lus par les contrôles
+# qui tournent sur l'atelier du poste. Ceux-là n'y laissent que leur état ; le
+# détail reste dans la sortie du banc, sur le poste.
+SUR_LE_POSTE = {"canal de déploiement", "formes réelles"}
+
+
+def neutre(texte):
+    for m in {str(pathlib.Path.home()), pathlib.Path.home().as_posix()}:
+        texte = texte.replace(m, "~").replace(m.replace("\\", "\\\\"), "~")
+    return texte
+
+
+for nom, etat, p, partielles in resultats:
+    if nom in SUR_LE_POSTE:
+        p, partielles = "détail dans la sortie du banc, sur le poste", []
+    lignes.append(neutre("- %-10s %s · %s" % (etat, nom, p)))
+    lignes += [neutre("    pas mesuré ici : %s" % x) for x in partielles]
+(ICI / "verdict.txt").write_bytes(("\n".join(lignes) + "\n").encode("utf-8"))
 if source is None:
     print("verdict écrit, mais le source n'est pas enregistré : il ne vaut pas preuve")
 sys.exit(1 if mauvais else 0)

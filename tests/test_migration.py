@@ -29,8 +29,14 @@ def git(d, *a):
 
 class Essais(unittest.TestCase):
     def projet(self):
-        d = os.path.realpath(tempfile.mkdtemp(prefix="migre-"))
-        self.addCleanup(shutil.rmtree, d, True)
+        # Le projet a SON atelier : après `--apply`, la migration compte les projets
+        # restés sur l'ancien arbre dans le dossier parent. Posé à même le dossier
+        # temporaire, l'essai parcourait tout ce dossier (18 000 entrées le 22/12/2026,
+        # plus de 300 s) et bloquait la suite.
+        atelier = os.path.realpath(tempfile.mkdtemp(prefix="migre-"))
+        self.addCleanup(shutil.rmtree, atelier, True)
+        d = os.path.join(atelier, "projet")
+        os.makedirs(d)
         git(d, "init", "-q", "-b", "main")
         for n in ["base.md", "architecture.md", "stack.md", "rules.md"]:
             os.makedirs(os.path.join(d, ".fact"), exist_ok=True)

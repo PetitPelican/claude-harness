@@ -19,11 +19,20 @@ ecarts=0
 compare() {  # nom attendu produit
   if cmp -s "$2" "$3"; then echo "  ✓ $1"; else echo "  ✗ $1"; diff "$2" "$3" | head -12; ecarts=$((ecarts+1)); fi
 }
+# Sous Windows, Python écrit sa sortie texte en CRLF : c'est la convention du
+# système, pas un changement du rapport (mesuré le 20/12/2026 — chaque ligne
+# différait du témoin, figé en LF, par son seul « \r » final). On ramène donc
+# la fin de ligne à LF sur ce système-là SEULEMENT : sous macOS et Linux, un
+# « \r » venu du programme resterait un écart.
+case "$(uname -s)" in
+  MINGW*|MSYS*|CYGWIN*) fins() { sed 's/\r$//'; } ;;
+  *) fins() { cat; } ;;
+esac
 bash "$ICI/corpus-menage.sh" "$C" > /dev/null
-"$B" menage --racine "$C" > "$S/racine.txt" 2>&1
-"$B" menage --projet "$C/memoire" > "$S/memoire.txt" 2>&1
-"$B" menage --projet "$C/propre" > "$S/propre.txt" 2>&1
-"$B" menage --projet "$C/pnpm" --apply > "$S/pnpm-apply.txt" 2>&1
+"$B" menage --racine "$C" 2>&1 | fins > "$S/racine.txt"
+"$B" menage --projet "$C/memoire" 2>&1 | fins > "$S/memoire.txt"
+"$B" menage --projet "$C/propre" 2>&1 | fins > "$S/propre.txt"
+"$B" menage --projet "$C/pnpm" --apply 2>&1 | fins > "$S/pnpm-apply.txt"
 (cd "$C/pnpm" && find . -path ./.git -prune -o -print | sort) > "$S/pnpm-apres.txt"
 for f in racine memoire propre pnpm-apply pnpm-apres; do compare "$f" "$T/$f.txt" "$S/$f.txt"; done
 # le contre-exemple : un seul caractère de moins doit se voir

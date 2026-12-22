@@ -30,9 +30,11 @@ ENTETE_TROU = f"---\nmaj: {AUJ}\n---\n\ntexte\n"
 BASE_MD     = "---\ncap: la destination du projet\n---\n\ntexte\n"
 BASE_SANS   = "---\nautre: x\n---\n\ntexte\n"
 
+efface = temoins.efface   # Windows : voir temoins.efface
+
 def depot(nom, state, code=True, fact=None, lot=None, deporte=False, tard=False):
     d = BASE/nom
-    shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
+    efface(d); d.mkdir(parents=True)
     g = lambda *a: subprocess.run(["git","-C",str(d)]+list(a), capture_output=True, text=True)
     g("init","-q","-b","main"); g("config","user.name","M"); g("config","user.email","m@x")
     (d/"README.md").write_text("x\n"); g("add","-A"); g("commit","-q","-m","socle")
@@ -51,6 +53,17 @@ def depot(nom, state, code=True, fact=None, lot=None, deporte=False, tard=False)
     if code:
         (racine_agent/"src").mkdir(parents=True, exist_ok=True)
         (racine_agent/"src/a.ts").write_text("const a = 1\n")
+        # DÉPORTÉ, LE GARDE COMPARE DES DATES DE FICHIER : le code écrit APRÈS
+        # l'état doit être plus récent que lui. L'ordre d'écriture ne le garantit
+        # pas — sous Windows, deux écritures successives tombent à la même date
+        # 280 fois sur 300, et le cas rendait `null` au lieu de `deny` une fois
+        # sur quelques passages (mesuré le 20/12/2026). On pose donc les dates
+        # que l'ordre d'écriture voulait dire : l'état, puis le code, deux
+        # secondes après.
+        if deporte:
+            t = time.time()
+            os.utime(d/"memoire/.mind/state.md", (t - 2, t - 2))
+            os.utime(racine_agent/"src/a.ts", (t, t))
     g("add","-A")
     if tard:  # le code touché APRÈS l'état : la règle du déporté
         time.sleep(1.1); (racine_agent/"src/a.ts").write_text("const a = 2\n"); g("add","-A")

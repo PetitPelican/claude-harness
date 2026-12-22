@@ -15,7 +15,8 @@ l'alerte, et une sortie sans clé doit le laisser muet.
 
 Rien ne sort de la machine : le faux coffre écoute sur 127.0.0.1, le jeton est
 factice, la configuration de Doppler vit dans un dossier jetable. Sans Doppler
-installé, le contrôle se déclare AVEUGLE (code 1) : ne rien jouer n'est pas passer.
+installé, le contrôle se déclare PAS MESURÉ (code 77, le troisième verdict du
+banc) : ne rien jouer n'est pas passer, et ce n'est pas non plus un écart du paquet.
 
     python3 controles/coffre-factice.py [dossier de travail]
 """
@@ -98,8 +99,8 @@ def refuse(cmd):
 def main():
     vrai = shutil.which("doppler")
     if not vrai:
-        print("AVEUGLE : Doppler n'est pas installé — aucune commande n'a été jouée.")
-        return 1
+        print("PAS MESURÉ : Doppler n'est pas installé sur ce poste — aucune commande n'a été jouée.")
+        return 77
     travail = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else tempfile.mkdtemp(prefix="coffre-"))
     travail.mkdir(parents=True, exist_ok=True)
     TRAVAIL[0] = travail

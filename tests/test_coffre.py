@@ -267,5 +267,96 @@ class Apres(unittest.TestCase):
         self.assertIn("Supabase", o.getvalue())
 
 
+class Detours(unittest.TestCase):
+    """Audits du 22/12/2026 (CTO, Archi) : la casse (NTFS l'ignore), les fichiers de
+    secrets que le coffre ne connaissait pas, et les lectures détournées."""
+
+    PAIRES = [
+        # la casse
+        ("cat .ENV", "wc -l .ENV"),
+        ("cat .Env.Local", "grep -c X .Env.Local"),
+        ("cat .MCP.JSON", "jq keys .MCP.JSON"),
+        # les fichiers de secrets
+        ("cat ~/.ssh/id_rsa", "cat ~/.ssh/id_rsa.pub"),
+        ("cat ~/.ssh/id_ed25519", "ls ~/.ssh"),
+        ("cat cle.pem", "wc -l cle.pem"),
+        ("cat certificat.p12", "ls -la certificat.p12"),
+        ("cat credentials.json", "jq keys credentials.json"),
+        ("cat client_secret_42.apps.json", "jq keys client_secret_42.apps.json"),
+        ("cat ~/.npmrc", "grep -c registry ~/.npmrc"),
+        ("cat ~/.git-credentials", "wc -l ~/.git-credentials"),
+        ("cat ~/.aws/credentials", "grep -c profile ~/.aws/credentials"),
+        ("cat ~/.netrc", "wc -l ~/.netrc"),
+        ("xxd token.pickle", "ls token.pickle"),
+        # le jeton d'un service local, rangé dans son dossier caché : un agent qui le
+        # lit peut parler au service à la place de l'humain (audit du CTO, 22/12)
+        ("cat ~/.un-service/token", "ls -la ~/.un-service/token"),
+        ("cat ~/.un-service/session.token", "wc -c ~/.un-service/session.token"),
+        # git
+        ("git show HEAD:.env", "git show HEAD --stat"),
+        ("git show HEAD~2:apps/web/.env.local", "git log --oneline -- apps/web/.env.local"),
+        ("git cat-file -p HEAD:.env", "git cat-file -t HEAD:.env"),
+        ("git diff .env", "git diff --stat .env"),
+        ("git log -p -- .env", "git log --oneline -- .env"),
+        ("git -C projet show HEAD:.mcp.json", "git -C projet show --name-only HEAD"),
+        # les interprètes
+        ("python -c \"print(open('.env').read())\"",
+         "python -c \"import os; print(os.path.exists('.env'))\""),
+        ("python3 -c 'import pathlib; print(pathlib.Path(\".env.local\").read_text())'",
+         "python3 -c 'import pathlib; print(pathlib.Path(\".env.local\").exists())'"),
+        ("node -e \"console.log(require('fs').readFileSync('.env','utf8'))\"",
+         "node -e \"console.log(require('fs').existsSync('.env'))\""),
+        ("python - <<'EOF'\nprint(open('.env').read())\nEOF",
+         "python - <<'EOF' > /tmp/sortie\nprint(open('.env').read())\nEOF"),
+        # cmd et PowerShell lancés depuis Bash
+        ("cmd /c type .env", "cmd /c dir"),
+        ("cmd.exe /c \"type .env\"", "cmd.exe /c \"type .env.example\""),
+        ("powershell -c \"Get-Content .env\"", "powershell -c \"Test-Path .env\""),
+        ("pwsh -NoProfile -Command gc .env", "pwsh -NoProfile -Command gc README.md"),
+        # les jokers qui visent un fichier caché
+        ("cat .e?v", "ls .e?v"),
+        ("cat .en*", "ls -a .en*"),
+        ("head .env*", "wc -l .env*"),
+    ]
+
+    def test_chaque_detour_est_refuse_et_sa_jumelle_passe(self):
+        for mauvaise, bonne in self.PAIRES:
+            with self.subTest(mauvaise=mauvaise):
+                self.assertIsNotNone(coffre.affiche_un_secret(mauvaise), mauvaise)
+            with self.subTest(bonne=bonne):
+                self.assertIsNone(coffre.affiche_un_secret(bonne), bonne)
+
+    def test_ouvrir_quelle_que_soit_la_casse(self):
+        lire = lambda f: coffre.juge({"tool_name": "Read", "tool_input": {"file_path": f}})
+        for f in ("/p/.ENV", "/p/.Env.Local", "/p/.MCP.json", "/h/.ssh/id_rsa", "/p/cle.PEM",
+                  "/h/.aws/credentials", "C:\\p\\.env"):
+            with self.subTest(f=f):
+                self.assertIsNotNone(lire(f))
+        for f in ("/p/.ENV.EXAMPLE", "/h/.ssh/id_rsa.pub", "/h/.ssh/known_hosts",
+                  "/p/credentials.md", "/p/README.md"):
+            with self.subTest(f=f):
+                self.assertIsNone(lire(f))
+
+    def test_un_joker_qui_trouve_un_secret_sur_le_disque(self):
+        # Le disque est simulé : aucun fichier de secret n'est fabriqué pour l'essai.
+        trouve = lambda motif, cwd: [os.path.join(cwd, "cle.pem")] if motif == "cle*" else []
+        self.assertIsNone(coffre.affiche_un_secret("cat cle*", cwd="/p"))
+        with mock.patch.object(coffre, "_sur_disque", trouve):
+            self.assertIsNotNone(coffre.affiche_un_secret("cat cle*", cwd="/p"))
+            self.assertIsNone(coffre.affiche_un_secret("cat *.md", cwd="/p"))
+        # Un joker qui porte lui-même la marque d'une clé est refusé sans lire le disque.
+        self.assertIsNotNone(coffre.affiche_un_secret("cat *.pem", cwd="/p"))
+
+    def test_le_travail_ordinaire_passe_encore(self):
+        for c in ("python -c 'print(1)'", "node -e \"console.log(process.version)\"",
+                  "git show HEAD", "git diff", "git log -p -- src/app.py", "cat *.md",
+                  "python - <<'EOF'\nprint('pas de secret ici')\nEOF", "cat id_rsa.pub",
+                  "git show HEAD:README.md", "cmd /c echo ok",
+                  # un fichier nommé « token » hors d'un dossier caché est du code
+                  "cat src/token.py", "cat src/lexer/token", "cat docs/token.md"):
+            with self.subTest(c=c):
+                self.assertIsNone(coffre.affiche_un_secret(c), c)
+
+
 if __name__ == "__main__":
     unittest.main()

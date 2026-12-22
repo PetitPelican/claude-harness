@@ -168,5 +168,45 @@ class Debordement(unittest.TestCase):
         self.assertEqual(confiances(esp)["a"]["m"], -(2 ** 63) + 1)
 
 
+class Bilan(unittest.TestCase):
+    """Lot 4.2 : le carnet se garde ou se retire sur chiffres — par agent, les
+    annonces adressées, servies, acquittées."""
+
+    def test_adressees_servies_acquittees(self):
+        esp = carnet_essai("bilan", [
+            ("Projet PO", "la base change de forme", "QA"),
+            ("Projet OPS", "le socle a bougé", "QA"),
+            ("Projet OPS", "pour toute l'équipe", "tous"),
+            ("Projet QA", "ma propre annonce", "tous"),
+            ("Projet PO", "pour un autre", "OPS"),
+            ("Projet PO", "pour personne", None),
+        ])
+        try:
+            self.assertEqual(carnet.bilan(esp, "Projet QA"),
+                             {"adressees": 3, "servies": 0, "acquittees": 0},
+                             "trois annonces d'un autre, dont une à tous ; la sienne ne compte pas")
+            ids = {e.texte: e.id for e in entrees(esp, None)}
+            carnet.sert(esp, "Projet QA", "s1", [ids["la base change de forme"]])
+            carnet.sert(esp, "Projet QA", "s2", [ids["le socle a bougé"]])
+            carnet.sert(esp, "Projet OPS", "s1", [ids["pour toute l'équipe"]])
+            carnet.sert(esp, "Projet QA", "s3", [ids["pour un autre"], ids["pour personne"]])
+            with open(os.path.join(esp, "2026-12-%s.md" % carnet.slug("Projet QA")), "w",
+                      encoding="utf-8") as h:
+                h.write("## 2026-12-21 11:00 · Projet QA · réussi · observé\nlu\n↩ %s\n"
+                        % ids["la base change de forme"])
+            with open(os.path.join(esp, "2026-12-%s.md" % carnet.slug("Projet OPS")), "w",
+                      encoding="utf-8") as h:
+                h.write("## 2026-12-21 11:00 · Projet OPS · réussi · observé\nlu\n↩ %s\n"
+                        % ids["le socle a bougé"])
+            b = carnet.bilan(esp, "Projet QA")
+            self.assertEqual(b["servies"], 2, "deux sessions ; servi à un autre ne compte pas")
+            self.assertEqual(b["acquittees"], 1, "acquitté dans SON fichier seulement")
+            self.assertEqual(b["adressees"], 3, "les entrées d'acquittement ne visent personne")
+            self.assertIsNone(carnet.bilan(os.path.join(esp, "absent"), "Projet QA"))
+            self.assertIsNone(carnet.bilan(None, "Projet QA"))
+        finally:
+            shutil.rmtree(esp, ignore_errors=True)
+
+
 if __name__ == "__main__":
     unittest.main()

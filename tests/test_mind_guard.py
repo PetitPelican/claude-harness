@@ -32,7 +32,8 @@ class Essais(unittest.TestCase):
         # CE QUE LE PLAFOND REFUSE — sinon on épingle une liste qui dit oui à tout.
         for n in ["extra.md", "notes.md", "base.txt", "Base.md"]:
             self.assertNotIn(n, noms_fact(), "%s devrait être refusé" % n)
-        self.assertEqual(NOMS_MIND, ["state.md", "todo.md"])
+        # `todo-fait.md` : l'archive que `harnais parcours range` écrit (lot 1.9).
+        self.assertEqual(NOMS_MIND, ["state.md", "todo.md", "todo-fait.md"])
         self.assertNotIn("belief.md", NOMS_MIND)
 
         # `fact-neuf` VAUT `fact-ok` — la hiérarchie, pas une clé partagée.
@@ -148,6 +149,36 @@ class Faits(unittest.TestCase):
         if not sortie:
             return r.returncode, None
         return r.returncode, json.loads(sortie)["hookSpecificOutput"]["permissionDecisionReason"]
+
+    def test_l_archive_de_la_todo_se_commite(self):
+        """Lot 1.9 : `todo-fait.md`, écrit par `harnais parcours range --go`, était
+        refusé comme « fichier d'état que le socle ne prévoit pas »."""
+        p = self.depot()
+        self.ecris(p, ".mind/todo-fait.md", "# Fait\n\n- [x] une\n")
+        self.git(p, "add", "-A")
+        self.assertNotIn("ne prévoit pas", self.refus(p)[1] or "")
+        # TÉMOIN : un autre nom reste refusé.
+        self.ecris(p, ".mind/notes.md", "x\n")
+        self.git(p, "add", "-A")
+        self.assertIn("ne prévoit pas (notes.md)", self.refus(p)[1] or "")
+
+    def test_une_tache_neuve_de_plus_de_mille_caracteres_est_refusee(self):
+        """Lot 1.9 : la todo dit ce qui reste à faire, pas le récit. Une tâche
+        déjà là avant ce commit n'est pas jugée (le rangement s'en charge)."""
+        p = self.depot()
+        vieille = "- [ ] vieille " + "mot " * 300 + "\n"
+        self.ecris(p, ".mind/todo.md", "# todo\n\n" + vieille)
+        self.git(p, "add", "-A")
+        self.git(p, "commit", "-qm", "todo", "--no-verify")
+        self.ecris(p, ".mind/todo.md", "- [ ] courte\n")
+        self.git(p, "add", "-A")
+        self.assertNotIn("1 000 caractères", self.refus(p)[1] or "", "TÉMOIN : l'ancienne passe")
+        self.ecris(p, ".mind/todo.md", "- [ ] neuve " + "récit " * 200 + "\n      suite\n")
+        self.git(p, "add", "-A")
+        raison = self.refus(p)[1] or ""
+        self.assertIn("1 000 caractères", raison)
+        self.assertIn("neuve récit", raison)
+        self.assertNotIn("vieille", raison)
 
     def test_l_echantillon_garde_les_n_premiers_puis_des_points_de_suite(self):
         self.assertEqual(mind_guard.echantillon(["a", "b", "c", "d"], 4), "a, b, c, d")
@@ -335,6 +366,153 @@ class Equipe(unittest.TestCase):
         self.assertEqual(d('git -C "code" commit', self.po), self.code)
         self.assertEqual(d("git commit -m x", self.po), self.po)
         self.assertEqual(d("git -C inexistant commit", self.po), self.po)
+
+
+class EquipeCodeDepotNu(Equipe):
+    """LES MÊMES ESSAIS, quand `code/` est un arbre de travail d'un dépôt NU rangé
+    hors du projet — la forme de quatre équipes réelles sur cinq (20/12/2026).
+    Le résolveur y rendait « hors dépôt » dès que git tournait dans `code/`, et
+    la garde de commit laissait tout passer, sans un mot."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(__file__))
+        import banc_equipe
+        d = os.path.realpath(tempfile.mkdtemp(prefix="mind-guard-nu-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        self.x = os.path.join(d, "equipe")
+        os.makedirs(self.x)
+        banc_equipe.construis(self.x, code=False)
+        banc_equipe.code_d_un_depot_nu(d, self.x)
+        self.po = os.path.join(self.x, "agents", "PO")
+        self.code = os.path.join(self.po, "code")
+
+
+def _fausse(prefixe, n=40):
+    # Fabriquée à l'exécution, comme dans `test_coffre.py` : ce fichier ne porte
+    # aucune clé que le témoin du coffre verrait.
+    return prefixe + "A1b2C3d4E5f6G7h8" * (n // 16 + 1)
+
+
+class AvantCommit(unittest.TestCase):
+    """Lot 6 : le crochet avant commit commun. Ce que le commit FERAIT ENTRER est
+    jugé — une clé en clair, un fichier de secrets, des marques de conflit — et
+    rien de ce qu'il retire. Chaque refus a sa jumelle qui passe."""
+
+    # Le dépôt d'essai de `Faits`, sans rejouer ses essais.
+    RACINE = Faits.RACINE
+    depot, git, ecris = Faits.depot, Faits.git, Faits.ecris
+
+    def refus_de(self, cwd, commande):
+        maison = tempfile.mkdtemp(prefix="mind-guard-maison-")
+        self.addCleanup(shutil.rmtree, maison, True)
+        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": maison,
+               "CLAUDE_PLUGIN_DATA": os.path.join(maison, "donnees"), "LANG": "C.UTF-8"}
+        env = dict(env_windows.essentiel(), **env)
+        entree = json.dumps({"tool_name": "Bash", "tool_input": {"command": commande}})
+        r = subprocess.run([sys.executable, os.path.join(self.RACINE, "py", "main.py"), "mind-guard"],
+                           cwd=cwd, env=env, input=entree.encode("utf-8"),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        sortie = r.stdout.decode("utf-8", "replace").strip()
+        return json.loads(sortie)["hookSpecificOutput"]["permissionDecisionReason"] if sortie else None
+
+    def test_une_cle_ajoutee_est_refusee_sans_etre_recopiee(self):
+        p = self.depot()
+        cle = _fausse("sk-ant-")
+        self.ecris(p, "notes.txt", "jeton = %s\n" % cle)
+        self.git(p, "add", "-A")
+        m = self.refus_de(p, "git commit -m x")
+        self.assertIn("clé en clair", m or "")
+        self.assertIn("Anthropic", m)
+        self.assertIn("dans notes.txt (empreinte ", m, "le fichier tel que le dépôt le nomme")
+        self.assertNotIn(cle, m, "la valeur ne se recopie jamais")
+        self.assertNotIn(cle[:20], m)
+        # `mind-ok` ne lève que les règles de la déclaration : pas celle-ci.
+        self.assertIn("clé en clair", self.refus_de(p, "git commit -m x # mind-ok") or "")
+        # JUMELLE : le même fichier sans clé passe.
+        self.git(p, "reset", "-q")
+        os.remove(os.path.join(p, "notes.txt"))
+        self.ecris(p, "notes.txt", "jeton = lu dans le coffre\n")
+        self.git(p, "add", "-A")
+        self.assertIsNone(self.refus_de(p, "git commit -m x"))
+
+    def test_une_ligne_ajoutee_qui_ressemble_a_un_en_tete(self):
+        """Une ligne ajoutée qui commence par `++ ` s'écrit `+++ …` dans le diff :
+        ce n'est pas un nom de fichier, et la clé qui suit reste dans le sien."""
+        p = self.depot()
+        self.ecris(p, "mon fichier.txt", "++ b/faux.txt\njeton = %s\n" % _fausse("ghp_"))
+        self.git(p, "add", "-A")
+        m = self.refus_de(p, "git commit -m x")
+        self.assertIn("dans mon fichier.txt (empreinte ", m or "", "le vrai nom, sans tabulation")
+        self.assertNotIn("faux.txt", m)
+
+    def test_retirer_une_cle_passe(self):
+        p = self.depot()
+        self.ecris(p, "notes.txt", "jeton = %s\nautre\n" % _fausse("ghp_"))
+        self.git(p, "add", "-A")
+        self.git(p, "commit", "-qm", "fuite d'avant")
+        with open(os.path.join(p, "notes.txt"), "w", encoding="utf-8") as h:
+            h.write("autre\n")
+        self.git(p, "add", "-A")
+        self.assertIsNone(self.refus_de(p, "git commit -m x"), "la ligne retirée n'entre pas")
+
+    def test_la_cle_publique_s_ouvre_par_son_mot(self):
+        p = self.depot()
+        self.ecris(p, "config.txt", "cle = %s\n" % _fausse("AIza", 35)[:39])
+        self.git(p, "add", "-A")
+        self.assertIn("Google", self.refus_de(p, "git commit -m x") or "")
+        self.assertIsNone(self.refus_de(p, "git commit -m x # cle-publique"))
+        # Le mot se lit en FIN de commande, comme les autres.
+        self.assertIsNotNone(self.refus_de(p, "git commit -m 'cle-publique' && echo"))
+
+    def test_git_commit_a_juge_aussi_ce_qui_n_est_pas_indexe(self):
+        p = self.depot()
+        self.ecris(p, "suivi.txt", "rien\n")
+        self.git(p, "add", "-A")
+        self.git(p, "commit", "-qm", "suivi")
+        self.ecris(p, "suivi.txt", "jeton = %s\n" % _fausse("glpat-"))
+        self.assertIn("GitLab", self.refus_de(p, "git commit -am x") or "")
+        self.assertIn("GitLab", self.refus_de(p, "git commit --all -m x") or "")
+        # JUMELLE : sans `-a`, le fichier non indexé n'entre pas.
+        self.assertIsNone(self.refus_de(p, "git commit -m x"))
+        self.assertIsNone(self.refus_de(p, "git commit --amend -m x"))
+
+    def test_un_fichier_de_secrets_n_entre_pas(self):
+        p = self.depot()
+        os.makedirs(os.path.join(p, ".secrets"))
+        self.ecris(p, ".secrets/notes.txt", "rien qui ressemble à une clé\n")
+        self.git(p, "add", "-A")
+        m = self.refus_de(p, "git commit -m x # cle-publique")
+        self.assertIn("fichier de secrets", m or "", "son mot n'ouvre pas cette serrure")
+        self.assertIn(".secrets/notes.txt", m)
+        # Le retirer de l'index passe : c'est la réparation.
+        self.git(p, "commit", "-qm", "fuite d'avant")
+        self.git(p, "rm", "-q", "--cached", ".secrets/notes.txt")
+        self.assertIsNone(self.refus_de(p, "git commit -m x"))
+
+    def test_les_noms_de_fichiers_de_secrets(self):
+        import mind_guard as mg
+        for f in (".env", "app/.env.local", ".envrc", ".secrets/a.txt", "x/.app-secrets/b"):
+            self.assertTrue(mg.fichier_de_secrets(f), f)
+        # `.mcp.json` se versionne (réglages MCP d'un projet) : ses clés, elles, sont
+        # vues par le contenu. Les gabarits sans valeurs passent.
+        for f in (".mcp.json", ".env.example", "env.py", "secrets.md", "docs/secrets/a.md"):
+            self.assertFalse(mg.fichier_de_secrets(f), f)
+
+    def test_des_marques_de_conflit_sont_refusees(self):
+        p = self.depot()
+        self.ecris(p, "a.txt", "<<<<<<< HEAD\nun\n=======\ndeux\n>>>>>>> autre\n")
+        self.git(p, "add", "-A")
+        m = self.refus_de(p, "git commit -m x # mind-ok")
+        self.assertIn("conflit", m or "")
+        self.assertIn("a.txt", m)
+        self.assertIsNone(self.refus_de(p, "git commit -m x # conflit-voulu"),
+                          "une doc qui doit les porter s'ouvre par son mot")
+        # JUMELLE : un titre souligné de `=======` n'est pas un conflit.
+        self.git(p, "reset", "-q")
+        os.remove(os.path.join(p, "a.txt"))
+        self.ecris(p, "b.md", "Titre\n=======\n\n<<<<<<< seul, sans fin\n")
+        self.git(p, "add", "-A")
+        self.assertIsNone(self.refus_de(p, "git commit -m x"))
 
 
 if __name__ == "__main__":

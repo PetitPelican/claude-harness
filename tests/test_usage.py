@@ -79,6 +79,38 @@ class Essais(unittest.TestCase):
         usage.main("{}")
 
 
+class CheminsWindows(unittest.TestCase):
+    """21/12/2026 : sous Windows, Claude Code envoie le chemin lu en forme
+    native, à barres inverses (861 lectures sur 902 dans les journaux d'un
+    poste). Le hook ne reconnaissait que les barres obliques : presque aucune
+    lecture de note n'y était comptée, et le curateur voyait des notes servies
+    comme jamais lues."""
+
+    def test_une_note_en_chemin_natif_est_une_note(self):
+        base = "C:\\Users\\u\\.claude\\projects\\C--a-b\\memory\\"
+        self.assertTrue(est_une_note(base + "une-note.md"))
+        self.assertFalse(est_une_note(base + "MEMORY.md"))
+        self.assertFalse(est_une_note("C:\\Users\\u\\.claude\\projects\\C--a-b\\notes\\x.md"))
+        self.assertTrue(est_une_note("C:/Users/u/.claude/projects/C--a-b/memory/une-note.md"))
+
+    @unittest.skipUnless(os.sep == "\\", "chemin natif à barres inverses : Windows seulement")
+    def test_une_lecture_en_chemin_natif_est_comptee(self):
+        d = tempfile.mkdtemp(prefix="essai-usage-win-")
+        try:
+            mem = os.path.join(d, ".claude", "projects", "C--a-b", "memory")
+            os.makedirs(mem)
+            note = os.path.join(mem, "note-a.md")  # pas « \u… » : ça ouvrirait la sortie rapide par hasard
+            with open(note, "w", encoding="utf-8") as h:
+                h.write("x\n")
+            self.assertIn("\\", note)
+            usage.main(json.dumps({"tool_name": "Read", "session_id": "S1",
+                                   "tool_input": {"file_path": note}}))
+            v = _lire(os.path.join(mem, ".usage.json"))
+            self.assertEqual(v["note-a"]["n"], 1)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 class CasLimites(unittest.TestCase):
     """Cas limites vérifiés contre le Rust 0.12.8 (même `.usage.json` octet pour octet)."""
 

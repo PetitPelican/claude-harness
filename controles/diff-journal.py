@@ -29,7 +29,7 @@ COTE = "py" if GEL else "rs"
 
 def depot(nom, sous=None):
     d = BASE/nom
-    shutil.rmtree(d, ignore_errors=True)
+    temoins.efface(d)
     (d/"src").mkdir(parents=True)
     if sous: (d/sous).mkdir(parents=True, exist_ok=True)
     g = lambda *a: subprocess.run(["git","-C",str(d)]+list(a), capture_output=True, text=True)

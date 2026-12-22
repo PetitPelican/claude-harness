@@ -68,6 +68,25 @@ class Range(unittest.TestCase):
         self.assertEqual(sorti, ["## Parcours — Fin\n- [x] Un\n- [x] Deux"])
         self.assertEqual(reste, "# T\n")
 
+    def test_plusieurs_parcours(self):
+        """20/12/2026 : la deuxième section perdait ses étapes cochées, et son titre
+        restait vide. Chaque section est tenue : en cours, elle garde tout ; finie,
+        elle sort en entier."""
+        t = ("# T\n\n## Parcours — A\n- [x] a1\n- [>] a2\n\n## Parcours — B\n- [x] b1\n- [ ] b2\n\n"
+             "## Parcours — C\n- [x] c1\n- [x] c2\n\n## Ensuite\n- [x] libre\n- [ ] ouverte\n")
+        reste, sorti, _ = parcours.range_todo(t)
+        self.assertEqual(sorti, ["## Parcours — C\n- [x] c1\n- [x] c2", "- [x] libre"])
+        for garde in ("- [x] a1", "- [x] b1", "## Parcours — B", "- [ ] ouverte"):
+            self.assertIn(garde, reste)
+        self.assertNotIn("Parcours — C", reste)
+        self.assertEqual([x for x in parcours.sections_parcours(t.split("\n"))][1], (6, 10))
+
+    def test_les_taches_longues_en_entier(self):
+        t = "- [ ] longue " + "mot " * 300 + "\n      sa suite\n- [ ] courte\n"
+        self.assertEqual(parcours.taches_longues(t), [t.split("\n- [ ] courte")[0]])
+        self.assertEqual(parcours.taches_longues(t.replace("\n", "\r\n")),
+                         [t.split("\n- [ ] courte")[0]], "une todo Windows aussi")
+
     def test_une_sous_tache_ouverte_reste(self):
         reste, sorti, _ = parcours.range_todo("- [x] Parent fini\n  - [ ] Enfant ouvert\n  suite de l'enfant\n")
         self.assertEqual(sorti, ["- [x] Parent fini"])
@@ -77,6 +96,42 @@ class Range(unittest.TestCase):
         t = "- [ ] " + "mot " * 300 + "\n- [ ] courte\n"
         self.assertEqual(len(parcours.range_todo(t)[2]), 1)
         self.assertEqual(parcours.range_todo("- [ ] " + "m" * 900 + "\n")[2], [])
+
+
+class ParcoursDeMetier(unittest.TestCase):
+    """Lot 1.10 (21/12/2026) : les parcours livrés par le paquet se lisent, et chaque
+    étape nomme son contrôle — une commande, ou « aucun (raison) »."""
+
+    METIERS = ("powerbi-pilote", "flux-donnees", "fonctionnalite", "contre-expertise")
+
+    def gabarit(self, nom):
+        import re
+        p = os.path.join(ICI, "..", "skills", nom, "SKILL.md")
+        with open(p, encoding="utf-8") as h:
+            s = h.read()
+        m = re.search(r"```markdown\n(## Parcours.*?)```", s, re.S)
+        self.assertIsNotNone(m, "%s : pas de gabarit de parcours" % nom)
+        self.assertRegex(s, r"(?m)^name: %s$" % re.escape(nom))
+        return m.group(1)
+
+    def test_chaque_etape_nomme_son_controle(self):
+        import briefing
+        import contournement
+        for nom in self.METIERS:
+            p = briefing.etapes_todo(self.gabarit(nom))
+            self.assertIsNotNone(p, nom)
+            self.assertGreaterEqual(len(p[1]), 3, nom)
+            for e in p[1]:
+                quoi = "%s / %s" % (nom, e["libelle"])
+                self.assertTrue(e["sortie"], quoi)
+                self.assertTrue(e["controle"] or e["jugement"], quoi + " : ni contrôle ni raison")
+                if e["controle"]:
+                    self.assertIsNone(contournement.VIDE.match(e["controle"]), quoi)
+                    self.assertIsNone(contournement.MAQUILLE.search(e["controle"]), quoi)
+            # Les métiers neufs portent au moins un vrai contrôle et un savoir-faire.
+            if nom != "powerbi-pilote":
+                self.assertTrue(any(e["controle"] for e in p[1]), nom)
+                self.assertTrue(any(e["savoir_faire"] for e in p[1]), nom)
 
 
 class Commande(unittest.TestCase):

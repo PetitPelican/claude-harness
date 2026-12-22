@@ -73,5 +73,36 @@ class Essais(unittest.TestCase):
         self.assertEqual(menage.lignes("a b\n"), ["a b"])
 
 
+
+class Poids(unittest.TestCase):
+    """UN FICHIER RELIÉ DEUX FOIS SE COMPTE UNE FOIS — sur tout système (21/12/2026).
+
+    Le dédoublonnage des liens durs n'était fait que sous POSIX. Mesuré sous
+    Windows : Python y rend un `st_ino` et un `st_nlink` justes, et un fichier
+    de 3 Mo relié dans deux dossiers comptait 6 Mo."""
+
+    def test_un_lien_dur_ne_se_compte_qu_une_fois(self):
+        d = tempfile.mkdtemp(prefix="harnais-poids-")
+        self.addCleanup(shutil.rmtree, d, True)
+        a, b = os.path.join(d, "a"), os.path.join(d, "b")
+        os.makedirs(a)
+        os.makedirs(b)
+        with open(os.path.join(a, "f"), "wb") as h:
+            h.write(b"x" * 4096)
+        try:
+            os.link(os.path.join(a, "f"), os.path.join(b, "f"))
+        except (OSError, NotImplementedError) as e:
+            self.skipTest("liens durs refusés par ce système de fichiers : %s" % e)
+        vus = set()
+        self.assertEqual(menage.poids(a, vus), 4096)
+        self.assertEqual(menage.poids(b, vus), 0, "le même fichier, déjà compté")
+        # TÉMOIN : sans registre partagé, chaque dossier compte son fichier.
+        self.assertEqual(menage.poids(b, set()), 4096)
+        # TÉMOIN : deux fichiers distincts se comptent deux fois.
+        with open(os.path.join(b, "g"), "wb") as h:
+            h.write(b"y" * 100)
+        self.assertEqual(menage.poids(b, vus), 100)
+
+
 if __name__ == "__main__":
     unittest.main()

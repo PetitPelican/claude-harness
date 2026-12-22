@@ -10,9 +10,11 @@ AUCUN VRAI JUGE N'EST LANCÉ ICI. Sans cet interrupteur, chaque passage
 consommerait une douzaine d'appels réels et le plafond journalier.
 """
 import json, os, pathlib, shutil, subprocess, sys, time, datetime
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import temoins
 
 S = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else "/tmp/relecteur")/"relec"
-shutil.rmtree(S, ignore_errors=True); S.mkdir(parents=True)
+temoins.efface(S); S.mkdir(parents=True)   # Windows : voir temoins.efface
 ICI = pathlib.Path(__file__).resolve().parent
 RS = os.environ.get("HARNAIS_BIN") or str(ICI.parent/"bin"/"harnais")
 FAUX = str(ICI/"faux-bin")

@@ -25,7 +25,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import temoins
 
 S = pathlib.Path(sys.argv[1])/"usage"
-shutil.rmtree(S, ignore_errors=True); S.mkdir(parents=True)
+temoins.efface(S); S.mkdir(parents=True)
 PY = str(pathlib.Path.home()/".claude/hooks/memoire-usage.py")
 RS = os.environ.get("HARNAIS_BIN") or str(pathlib.Path.home()/"Agentic/claude-harnais/bin/harnais")
 # Le programme comparé doit avoir DÉMARRÉ avant qu'on juge quoi que ce soit :
@@ -80,7 +80,12 @@ def sh(cmd, sortie="", sess="s1"):
             "tool_response": {"stdout": sortie}}
 
 def cas_shell(mem):
-    m = str(mem)
+    # UNE COMMANDE SHELL ÉCRIT SES CHEMINS À BARRES OBLIQUES, même sous Windows
+    # (`C:/Users/…`) : `sh` avale les barres inverses, `cat C:\a\b` y lit
+    # `C:ab`. Coller `/une-note.md` derrière un chemin natif fabriquait une
+    # commande qu'aucun agent n'écrit (21/12/2026). Sur macOS et Linux, la
+    # forme ne change pas.
+    m = mem.as_posix() if isinstance(mem, pathlib.PurePath) else str(mem)
     return [
       ("lecture-commande", sh("cat %s/une-note.md" % m)),
       ("lecture-commande", sh("sed -n 1,5p %s/une-note.md" % m)),   # relue

@@ -22,7 +22,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import temoins
 
 S = pathlib.Path(sys.argv[1])/"attmem"
-shutil.rmtree(S, ignore_errors=True); S.mkdir(parents=True)
+temoins.efface(S); S.mkdir(parents=True)
 FAUX = str(pathlib.Path(__file__).resolve().parent/"faux-bin")
 PY = str(pathlib.Path.home()/".claude/hooks/attente.py")
 RS = os.environ.get("HARNAIS_BIN") or str(pathlib.Path.home()/"Agentic/claude-harnais/bin/harnais")
@@ -120,13 +120,13 @@ for nom, kw in CAS:
 MASQUE = [(str(S), "<bac>"), (AUJ, "<auj>")]
 if GEL:
     if alertes:
-        for m in cree: shutil.rmtree(m, ignore_errors=True)
+        for m in cree: temoins.efface(m)
         raise SystemExit("GEL REFUSÉ :\n  " + "\n  ".join(alertes))
     cas = [(n, {"todo": kw["todo"], "code_touche": bool(kw.get("code"))}, produit[n])
            for n, kw in CAS]
     f = temoins.fige("attente-mem", cas, ("garde qui mord", "constat qui tient"),
                      [RS], MASQUE, origine="rust")
-    for m in cree: shutil.rmtree(m, ignore_errors=True)
+    for m in cree: temoins.efface(m)
     print("témoin figé :", f)
     sys.exit(0)
 
@@ -136,5 +136,5 @@ print("%s · %d/%d cas ont fait bouger la confiance" % (ligne, bouge, len(CAS)))
 print()
 print("\n\n".join(ecarts) or "ÉCARTS : AUCUN — mêmes chiffres, même fichier à l'octet")
 for m in cree:
-    shutil.rmtree(m, ignore_errors=True)
+    temoins.efface(m)
 sys.exit(1 if ecarts else 0)

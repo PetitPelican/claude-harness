@@ -121,6 +121,30 @@ class Fiche(Atelier):
                                                os.path.join(self.profils, "ops.md")])
         self.assertEqual(outils.fiche_de(d), os.path.join(self.profils, "qa.md"))
 
+    def test_la_fiche_citee_par_les_consignes_locales(self):
+        """Lot 2.6 (21/12/2026) : trois agents de l'atelier citent leur fiche dans
+        `CLAUDE.local.md` (les imports `@` du `CLAUDE.md` ne s'y chargent pas) ;
+        le paquet ne lisait que `CLAUDE.md` et leur table de métier n'était
+        jamais redite. Le `CLAUDE.md` d'abord, puis le local, sans doublon."""
+        d = os.path.join(self.t, "Local")
+        os.makedirs(d)
+        self.ecris(os.path.join(d, "CLAUDE.local.md"), "Ton métier : lis `~/profils/qa.md`.\n")
+        self.assertEqual(outils.fiches_de(d), [os.path.join(self.profils, "qa.md")])
+        self.ecris(os.path.join(d, "CLAUDE.md"), "Ton métier : `~/profils/ops.md` et `~/profils/qa.md`.\n")
+        self.assertEqual(outils.fiches_de(d), [os.path.join(self.profils, "ops.md"),
+                                               os.path.join(self.profils, "qa.md")])
+
+    def test_une_fiche_citee_sans_chemin_se_cherche_a_cote_de_la_precedente(self):
+        """22/12/2026 : les quatre PO de données écrivent « `…/po.md` (hors mobile) et
+        `bi.md` » ; `bi.md` était cherché dans le dossier de l'agent et ses parents,
+        jamais trouvé : ses savoir-faire n'ont jamais été posés chez eux."""
+        d = os.path.join(self.t, "Court")
+        os.makedirs(d)
+        self.ecris(os.path.join(d, "CLAUDE.md"),
+                   "Ton métier : `~/profils/qa.md` (hors mobile) et `ops.md`.\n")
+        self.assertEqual(outils.fiches_de(d), [os.path.join(self.profils, "qa.md"),
+                                               os.path.join(self.profils, "ops.md")])
+
     def test_sans_fiche(self):
         d = os.path.join(self.t, "Nu")
         os.makedirs(d)

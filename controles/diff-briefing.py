@@ -35,10 +35,11 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import temoins
 
 S = pathlib.Path(sys.argv[1])/"bf"
-shutil.rmtree(S, ignore_errors=True); S.mkdir(parents=True)
+temoins.efface(S); S.mkdir(parents=True)
 PY = str(pathlib.Path.home()/".claude/hooks/briefing.py")
 RS = os.environ.get("HARNAIS_BIN") or str(pathlib.Path.home()/"Agentic/claude-harnais/bin/harnais")
 DATA = S/"plugindata"; (DATA/"attente").mkdir(parents=True)
+MAISON = S/"maison"; MAISON.mkdir()
 AUJ = datetime.date.today().isoformat()
 
 def ecrire(p, t):
@@ -148,6 +149,11 @@ def lance(argv, cwd, projet_dir, evenement="SessionStart"):
     e = dict(os.environ)
     e["CLAUDE_PROJECT_DIR"] = str(projet_dir)
     e["CLAUDE_PLUGIN_DATA"] = str(DATA)
+    # LE BAC N'A PAS LA MAISON DU POSTE (21/12/2026). Sinon le briefing lit le
+    # compte de celui qui lance le banc (son forfait, la ligne « Sous-agents ») :
+    # le même code rend un bloc différent selon le poste, et le contrôle tombe
+    # en écart chez l'un, passe chez l'autre, sans rien dire du paquet.
+    e["HOME"] = e["USERPROFILE"] = str(MAISON)
     entree = json.dumps({"hook_event_name": evenement, "cwd": str(projet_dir),
                          "session_id": "sess-diff"})
     r = subprocess.run(argv, cwd=str(cwd), input=entree, capture_output=True, text=True, env=e)
@@ -193,25 +199,29 @@ def _sans_chemin(a, d):
     dossier-là."""
     if not isinstance(a, str):
         return a
-    for forme in ("/private" + str(d), str(d)):
-        a = a.replace(forme, "<D>")
+    for forme, jeton in temoins.graphies(d, "<D>"):
+        a = a.replace(forme, jeton)
     return a
 
-# ── LA DEUXIÈME DIVERGENCE VOULUE : `workflow.md` POUR TOUS (12/10/2026) ──────
-# Décision du commanditaire : « on doit intégrer un fichier workflow.md dans le folder fact aussi,
-# pour tous les agents ». Le briefing l'annonce donc partout, ABSENT quand il
-# manque — ce que ni Python ni Rust ne faisaient quand le témoin a été figé. La
-# ligne (et ses titres s'il y en a) est retirée AVANT la comparaison ; tout le
-# reste se compare comme avant. Le témoin : elle doit avoir été retirée au moins
-# une fois, sinon l'exception masque quelque chose qui n'existe plus.
-WORKFLOW = re.compile(r"^ {2,}\S*workflow\.md .*\n(?: {6}\S.*\n)?", re.M)
-_workflow = [0]
+# ── LA DEUXIÈME DIVERGENCE VOULUE : UNE FICHE NAÎT AVEC SON PREMIER FAIT ──────
+# Elle remplace celle du 12/10/2026 (`workflow.md` annoncé ABSENT pour tous),
+# devenue sans objet au lot 3.1 (plan approuvé le 20/12/2026) : le briefing ne
+# liste plus une fiche du socle absente ou jamais remplie. Retirée côté TÉMOIN
+# (`temoins.sans_fiches_vides`) : les lignes ABSENT, et `rules.md`, que le
+# corpus écrit avec la seule ligne « ## Ce qu'on ne franchit pas » — une ligne
+# du gabarit d'adoption, vérifiée ci-dessous. Elle doit mordre au moins une fois.
+GABARIT = ("rules.md",)
+_fiches = [0]
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "py"))
+import adopte as _adopte
+_gabarit_vrai = "## Ce qu'on ne franchit pas" in _adopte.rules_md("x").split("\n")
 
 
-def sans_workflow(t):
-    t2, n = WORKFLOW.subn("", t)
-    _workflow[0] += n
-    return t2
+# LA LIGNE `parcours:` (0.20.12) N'EST PLUS RETIRÉE (lot 5, 21/12/2026). Elle
+# n'était servie aux cas figés que sous la forme « parcours: aucun », que le
+# briefing tait désormais ; le contrôle l'a dit (« l'exception ne sert plus et
+# masquerait un écart futur »). Une ligne `parcours:` qui reviendrait dans ces
+# cas est maintenant un écart.
 
 
 ecarts, produit, chemins, parle, muet = [], {}, {}, 0, 0
@@ -219,7 +229,6 @@ for nom, (d, agent) in CAS:
     a = lance(ARGV, d, agent)
     if a is None: muet += 1
     else: parle += 1
-    a = sans_workflow(a) if isinstance(a, str) else a
     brut = _sans_chemin(a, d)
     produit[nom] = index_sur_le_nom(brut) if isinstance(brut, str) else brut
     if isinstance(brut, str):
@@ -297,13 +306,8 @@ if _collapses[0] == 0:
 else:
     print(f"témoin : index replié sur le nom {_collapses[0]} fois "
           f"(divergence Python attendue sur la mémoire déportée)")
-if not GEL and _workflow[0] == 0:
-    ecarts.append("témoin : la ligne `workflow.md` n'a JAMAIS été retirée — l'exception du "
-                  "12/10/2026 ne sert plus et masquerait un écart futur : la retirer")
-elif not GEL:
-    print(f"témoin : ligne workflow.md retirée {_workflow[0]} fois (divergence voulue du 12/10/2026)")
 
-MASQUE = [(str(S), "<bac>"), (AUJ, "<auj>")]
+MASQUE = temoins.graphies(S, "<bac>") + [(AUJ, "<auj>")]
 if GEL:
     if ecarts or not parle or not temoin_silence:
         raise SystemExit("GEL REFUSÉ :\n  " + "\n  ".join(ecarts or ["témoin manquant"]))
@@ -358,9 +362,32 @@ def acquittement(texte, cote):
             _ecart["invite"] = True
     return t
 
+_fraicheur = [0]
+
+
+def fiches(x, c):
+    if c != "temoin":
+        return x
+    return temoins.sans_fraicheur(temoins.sans_fiches_vides(x, GABARIT, _fiches), _fraicheur)
+
 e2, ligne = temoins.compare("briefing", produit, MASQUE,
-                            normalise=lambda x, c: acquittement(jour_du_pair(x, c), c))
-e3, ligne2 = temoins.compare("briefing-chemins", chemins, MASQUE)
+                            normalise=lambda x, c: fiches(acquittement(jour_du_pair(x, c), c), c))
+e3, ligne2 = temoins.compare("briefing-chemins", chemins, MASQUE, normalise=fiches)
+if not _gabarit_vrai:
+    e2.append("ÉCART DÉCLARÉ FAUX (lot 3.1) — « ## Ce qu'on ne franchit pas » n'est plus une "
+              "ligne du gabarit de `rules.md` : retirer `rules.md` de GABARIT")
+if _fraicheur[0] == 0:
+    e2.append("ÉCART DÉCLARÉ MORT (lot 3.5) — aucune ligne « état » à fraîcheur dans le "
+              "témoin : celui-ci a été refait, retirer `sans_fraicheur`")
+else:
+    print("témoin : %d ligne(s) « état » sans alarme de fraîcheur (divergence voulue, lot 3.5)"
+          % _fraicheur[0])
+if _fiches[0] == 0:
+    e2.append("ÉCART DÉCLARÉ MORT (lot 3.1) — aucune fiche vide retirée du témoin : "
+              "celui-ci a été refait, retirer ce bloc")
+else:
+    print("témoin : %d ligne(s) de fiche vide retirée(s) du témoin (divergence voulue, lot 3.1)"
+          % _fiches[0])
 # L'ÉCART PORTE SON TÉMOIN DE PÉREMPTION : s'il ne mord plus, le témoin a été
 # refait depuis et ce bloc ne vérifie plus rien.
 for quoi, vu in _ecart.items():

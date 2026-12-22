@@ -163,12 +163,19 @@ def fiche_de(dossier):
 
 
 def fiches_de(dossier):
-    """Toutes les fiches de profil que cite le `CLAUDE.md` du dossier, dans
-    l'ordre, sans doublon (« Ton métier : `…/po.md` et `bi.md` »)."""
-    try:
-        texte = _lis(os.path.join(dossier, "CLAUDE.md"))
-    except OSError:
+    """Toutes les fiches de profil que citent le `CLAUDE.md` du dossier puis son
+    `CLAUDE.local.md`, dans l'ordre, sans doublon (« Ton métier : `…/po.md` et
+    `bi.md` »). Le local : trois agents y citent leur fiche, les imports `@` du
+    `CLAUDE.md` ne s'y chargeant pas (lot 2.6, 21/12/2026)."""
+    morceaux = []
+    for nom in ("CLAUDE.md", "CLAUDE.local.md"):
+        try:
+            morceaux.append(_lis(os.path.join(dossier, nom)))
+        except OSError:
+            pass
+    if not morceaux:
         return []
+    texte = "\n".join(morceaux)
     vues = []
     bases, d = [], os.path.abspath(dossier)
     for _ in range(5):
@@ -184,6 +191,10 @@ def fiches_de(dossier):
             candidats = [brut]
         else:
             candidats = [os.path.join(b, brut) for b in bases]
+            if not re.search(r"[/\\]", brut):
+                # « `…/po.md` et `bi.md` » : un nom nu se lit aussi à côté des fiches
+                # déjà trouvées (22/12/2026 : bi.md jamais trouvé chez quatre PO).
+                candidats += [os.path.join(os.path.dirname(v), brut) for v in vues]
         for c in candidats:
             try:
                 m = _ENTETE.match(_lis(c))

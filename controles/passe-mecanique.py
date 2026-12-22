@@ -23,6 +23,8 @@ dossier (`--help` en a créé un dans le dépôt le 26/09/2026). Elle relance to
 les contrôles, donc réécrit leur verdict.
 """
 import json, pathlib, re, subprocess, sys, shutil
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import temoins
 
 ICI = pathlib.Path(__file__).resolve().parent
 R = ICI.parent
@@ -34,7 +36,7 @@ def dit(ok, quoi, detail=""):
     if not ok: echecs.append(quoi)
 
 print("① les contrôles, depuis un dossier VIDE")
-shutil.rmtree(S, ignore_errors=True); S.mkdir(parents=True)
+temoins.efface(S); S.mkdir(parents=True)   # Windows : voir temoins.efface
 r = subprocess.run(["python3", str(ICI/"tous-les-controles.py"), str(S)],
                    capture_output=True, text=True)
 # LE PROGRAMME LIVRÉ EST À PART, comme dans le verdict : avant que la chaîne

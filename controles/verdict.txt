@@ -1,31 +1,40 @@
-controles: verdict du 2026-12-18 09:17
-source: py=e582cae94264be3dc637ac3a66e2e1452240e744 hooks=d013ede819f6219cf8d0760c36be30e52ee01d27 skills=7a7f84cb29bfce867b089bebd4e4bebd9e5f1d06
-ecarts: 3 sur 28
+controles: verdict du 2026-12-22 14:07
+source: py=25dff269748824d287a7cd4f50c65cbc0f145c87 hooks=020591a2127efb43090f7a1b0d09d049a239c0e4 skills=0edc3c3035bee18c84ff8af370bab45f51672e90
+ecarts: 0 sur 28
+pas mesures sur ce poste: 3 controle(s), 8 garantie(s)
 binaire livre: OK
 temoins du lanceur: OK
-- OK    compteur d'usage · témoin usage · 3 cas figés au commit e406beb2 (origine python) · contre-exemple douze-charges ≠ voie-du-shell · registre plafonné à 40 · 8/8 propriété
-- OK    journal · témoin journal · 5 cas figés au commit e406beb2 (origine python) · contre-exemple commit-simple ≠ hors-commit · ÉCARTS : AUCUN — le Rust rend le témoi
-- OK    résolveur mémoire · témoin memoire · 10 cas figés au commit e406beb2 (origine python) · contre-exemple en-place ≠ chemin inexistant · 10 formes, 1 résolutions non nulles 
-- OK    garde de commit · témoin mind-guard · 19 cas figés au commit e406beb2 (origine python) · contre-exemple en-tête absent ≠ pas un commit · 11 refus, 7 passages · ÉCARTS :
-- OK    carnet d'équipe · témoin carnet · 5 cas figés au commit e406beb2 (origine python) · contre-exemple lecture-Alpha-QA ≠ lecture-CTO · 5 entrées, 4 agents · ÉCARTS : AUCUN
-- ÉCART briefing · témoins : 12 briefings servis, 0 silences — UserPromptSubmit muet en régime établi : True · le repli s'annonce : sans objet (le repli Python n'est plu
-- ÉCART briefing · mémoire · témoin briefing-mem · 2 cas figés au commit e406beb2 (origine python) · contre-exemple briefing-servi ≠ usage-reecrit · mémoire: 3 note(s) sur 5 n'ont
-- OK    fin de tour · gardes traversées : 10/10 — B1-code-sans-todo, B10-rechutes, B11-acharnement, B13-poser, B5-carnet, B6-faits, B7-constat-sans-rejeu, B8-forme, B8-moti
-- OK    fin de tour · mémoire · témoin attente-mem · 2 cas figés au commit e3cc1945 (origine rust) · contre-exemple garde qui mord ≠ constat qui tient · 2/2 cas ont fait bouger la co
-- OK    relecteur (Rust seul) · LA BOUCLE TIENT — dépôt, verdict, blocage, et aucun agent coincé
-- OK    conversion en équipe · témoins : blanc muet, 4 agents montés, carnet amorcé, briefing servi depuis un dossier d'agent : True · ÉCARTS : AUCUN — conversion, périmètres, carne
-- ÉCART canal de déploiement · détail dans la sortie du banc, sur le poste
-- OK    formes réelles · ✓ aucun projet à cheval — 1 encore sur l'ancien arbre, ce n'est pas un défaut
-- OK    ménage (témoin figé) · 0 écart(s)
-- OK    équipe (témoin figé) · 0 écart(s)
-- OK    vue d'équipe (témoin figé) · 0 écart(s)
-- OK    curateur (témoin figé) · témoin : 0 écart(s) sur 5 régimes
-- OK    demandes !cible, pairs · témoin : 0 écart(s) sur 12 garanties
-- OK    plus rien vers les Rappels · ÉCARTS : AUCUN sur 9 garanties
-- OK    mémoire partagée à deux · ÉCARTS : AUCUN sur 19 garanties
-- OK    un dossier par agent · témoin : banc équipe brain/ → un dossier par agent, 19 garanties · ÉCARTS : AUCUN sur 19 garanties
-- OK    faits des experts · ÉCARTS : AUCUN sur 13 garanties
-- OK    renvois de fin de tour · renvois : 0 écart(s)
-- OK    canal Notion · notion : 0 écart(s)
-- OK    doc et code · témoin : 164 citation(s), 26 compétence(s), 35 chemin(s) relevés, 17 gardes, 7 questions, 0 écart(s)
-- OK    garde du coffre · 14 paire(s) jouée(s) sur un faux coffre + le témoin, 0 en échec
+- OK         compteur d'usage · témoin usage · 3 cas figés au commit e406beb2 (origine python) · contre-exemple douze-charges ≠ voie-du-shell · registre plafonné à 40 · 8/8 propriété
+- OK         journal · témoin journal · 5 cas figés au commit e406beb2 (origine python) · contre-exemple commit-simple ≠ hors-commit · ÉCARTS : AUCUN — le Rust rend le témoi
+- OK         résolveur mémoire · témoin memoire · 10 cas figés au commit e406beb2 (origine python) · contre-exemple en-place ≠ chemin inexistant · 10 formes, 1 résolutions non nulles 
+- OK         garde de commit · témoin mind-guard · 19 cas figés au commit e406beb2 (origine python) · contre-exemple en-tête absent ≠ pas un commit · 11 refus, 7 passages · ÉCARTS :
+- OK         carnet d'équipe · témoin carnet · 5 cas figés au commit e406beb2 (origine python) · contre-exemple lecture-Alpha-QA ≠ lecture-CTO · 5 entrées, 4 agents · ÉCARTS : AUCUN
+- OK         briefing · témoins : 12 briefings servis, 0 silences — UserPromptSubmit muet en régime établi : True · le repli s'annonce : sans objet (le repli Python n'est plu
+- OK         briefing · mémoire · témoin briefing-mem · 2 cas figés au commit e406beb2 (origine python) · contre-exemple briefing-servi ≠ usage-reecrit · mémoire: 3 note(s) sur 5 n'ont
+- OK         fin de tour · gardes traversées : 10/10 — B1-code-sans-todo, B10-rechutes, B11-acharnement, B13-poser, B5-carnet, B6-faits, B7-constat-sans-rejeu, B8-forme, B8-moti
+- OK         fin de tour · mémoire · témoin attente-mem · 2 cas figés au commit e3cc1945 (origine rust) · contre-exemple garde qui mord ≠ constat qui tient · 2/2 cas ont fait bouger la co
+- OK         relecteur (Rust seul) · LA BOUCLE TIENT — dépôt, verdict, blocage, et aucun agent coincé
+- OK         conversion en équipe · témoins : blanc muet, 4 agents montés, carnet amorcé, briefing servi depuis un dossier d'agent : True · ÉCARTS : AUCUN — conversion, périmètres, carne
+- PAS MESURÉ canal de déploiement · détail dans la sortie du banc, sur le poste
+- PAS MESURÉ formes réelles · détail dans la sortie du banc, sur le poste
+- OK         ménage (témoin figé) · 0 écart(s)
+- OK         équipe (témoin figé) · 0 écart(s)
+- OK         vue d'équipe (témoin figé) · 0 écart(s)
+- OK         curateur (témoin figé) · témoin : 0 écart(s) sur 5 régimes
+- OK         demandes !cible, pairs · témoin : 0 écart(s) sur 12 garanties
+- OK         plus rien vers les Rappels · ÉCARTS : AUCUN sur 10 garanties, dont 3 pas mesurée(s) ici
+    pas mesuré ici : 1. aucun appel journalisé, mais sur ce système un programme ne peut pas lancer le faux osascript — le piège est aveugle (la recherche à l'octet, 2., garde le code)
+    pas mesuré ici : témoin 1 — la 0.12.6 est un programme macOS arm64, elle ne s'exécute pas sur ce système
+    pas mesuré ici : témoin 3 — même raison : sa porte Rappels ne se voit qu'en la lançant
+- OK         mémoire partagée à deux · ÉCARTS : AUCUN sur 20 garanties, dont 3 pas mesurée(s) ici
+    pas mesuré ici : témoins 1, 2 et 3 — la 0.12.7 (macOS arm64) ne s'exécute pas sur ce système
+- OK         un dossier par agent · témoin : banc équipe brain/ → un dossier par agent, 20 garanties · ÉCARTS : AUCUN sur 20 garanties
+- OK         experts : registre local, plus de juge · ÉCARTS : AUCUN sur 8 garanties
+- OK         renvois de fin de tour · renvois : 0 écart(s)
+- OK         canal Notion · notion : 0 écart(s)
+    pas mesuré ici : et rien n'est parti vers les Rappels — aucun appel journalisé, mais le piège est aveugle sur ce système
+    pas mesuré ici : toujours rien vers les Rappels — aucun appel journalisé, mais le piège est aveugle sur ce système
+    pas mesuré ici : …et sans le réglage non plus, rien vers les Rappels — aucun appel journalisé, mais le piège est aveugle sur ce système
+    pas mesuré ici : 7 témoin — la 0.12.6 (macOS arm64) ne s'exécute pas sur ce système
+- OK         doc et code · témoin : 239 citation(s), 26 compétence(s), 35 chemin(s) relevés, 20 gardes, 7 questions, 0 écart(s)
+- PAS MESURÉ garde du coffre · Doppler n'est pas installé sur ce poste — aucune commande n'a été jouée.

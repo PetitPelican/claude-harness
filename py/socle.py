@@ -39,6 +39,16 @@ FAITS_COMMUNS = ["workflow.md"]
 # l'a déjà (le CTO garde ses fiches de développeur).
 SOCLE_EXPERT = ["base.md", "sources.md", "rules.md", "workflow.md"]
 
+# CE QUI NAÎT AVEC LE PROJET (lot 3.1, plan approuvé le 20/12/2026) : la base
+# seule. Les autres noms restent permis ; une fiche naît avec son premier fait.
+FAITS_NAISSANCE = ["base.md"]
+
+# LES ENVELOPPES D'UN MESSAGE DE PAIR. Claude Code livre `<cross-session-message>` ;
+# HUD livre `<message-de-session>` et `<rapport-de-session>` (22/12/2026, relevé du
+# CTO) : sans elles, un pair relayé par HUD passait pour l'humain — jusqu'à ouvrir le
+# laissez-passer d'un essai à corriger. Une seule liste, lue partout.
+ENVELOPPES_PAIR = ("<cross-session-message", "<message-de-session", "<rapport-de-session")
+
 
 def faits_tous():
     """Les noms que le garde autorise sans demander : mono, équipe, communs."""

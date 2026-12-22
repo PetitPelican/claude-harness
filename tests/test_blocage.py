@@ -113,11 +113,23 @@ class Hook(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.mkdtemp()
         self.note = os.path.join(self.d, "appels.txt")
-        self.faux = os.path.join(self.d, "agents")
-        with open(self.faux, "w") as f:
-            f.write("#!/bin/sh\nif [ \"$1\" = veille ]; then printf '%%s' \"$VEILLE\"; exit 0; fi\n"
-                    "printf '%%s\\n' \"$@\" >> %s\n" % self.note)
-        os.chmod(self.faux, 0o755)
+        # Le faux est en Python pour tourner partout ; Windows ne lance pas un script sans
+        # extension : il passe par un .cmd, comme un outil installé là-bas.
+        script = os.path.join(self.d, "agents.py")
+        with open(script, "w", encoding="utf-8") as f:
+            f.write("#!%s\nimport os, sys\n"
+                    "if sys.argv[1:2] == ['veille']:\n"
+                    "    sys.stdout.buffer.write(os.environ.get('VEILLE', '').encode('utf-8'))\n"
+                    "    sys.exit(0)\n"
+                    "with open(%r, 'a', encoding='utf-8') as n:\n"
+                    "    n.write(''.join(a + '\\n' for a in sys.argv[1:]))\n" % (sys.executable, self.note))
+        if os.name == "nt":
+            self.faux = os.path.join(self.d, "agents.cmd")
+            with open(self.faux, "w", encoding="utf-8") as f:
+                f.write('@"%s" "%s" %%*\r\n' % (sys.executable, script))
+        else:
+            self.faux = script
+            os.chmod(self.faux, 0o755)
         self.t = conversation(self.d, "git push origin $BRANCHE")
 
     def lance(self, guichet="QA", session=None, genre="permission_prompt", projet=None, veille=VEILLE):
@@ -130,33 +142,51 @@ class Hook(unittest.TestCase):
         ev = evenement(self.t, genre, session or str(time.time()))
         r = subprocess.run(["sh", LANCEUR, "blocage"], input=json.dumps(ev).encode(), env=env,
                            capture_output=True, timeout=20)
-        time.sleep(0.4)
         return r
+
+    def attend(self, n, delai=15.0, puis_rien=0.5):
+        """LE MESSAGE PART DANS UN PROCESSUS DÉTACHÉ : on attend qu'il arrive, au
+        lieu de dormir un temps fixe. 0,4 s tombait sous charge (1 fois sur 2
+        suites complètes le 20/12/2026). Toutes les décisions de NE PAS envoyer se
+        prennent avant le détachement : un cas muet n'a rien à attendre."""
+        fin = time.time() + delai
+        while time.time() < fin:
+            if self.appels().count("[blocage]") >= n:
+                break
+            time.sleep(0.05)
+        # Puis on guette un envoi de trop, le temps `puis_rien`.
+        fin = time.time() + puis_rien
+        while time.time() < fin and self.appels().count("[blocage]") <= n:
+            time.sleep(0.05)
+        return self.appels()
 
     def appels(self):
         try:
-            return open(self.note).read()
+            with open(self.note, encoding="utf-8") as f:
+                return f.read()
         except OSError:
             return ""
 
     def test_mord_une_fenetre_va_au_guichet(self):
         r = self.lance()
         self.assertEqual(r.returncode, 0, r.stderr)
-        a = self.appels()
+        a = self.attend(1)
         self.assertTrue(a.startswith("dis\nQA\n" + blocage.SIGNATURE + " [blocage] "), a)
         self.assertNotIn("git push", a)
 
     def test_une_fenetre_ne_part_qu_une_fois(self):
         self.lance(session="meme")
         self.lance(session="meme")
-        self.assertEqual(self.appels().count("[blocage]"), 1)
+        self.lance(session="temoin")       # TÉMOIN : un autre blocage, lui, part
+        self.assertEqual(self.attend(2, puis_rien=3.0).count("[blocage]"), 2)
 
     def test_temoins_rien_ne_part(self):
         self.lance(guichet="")                                  # pas de guichet déclaré
         self.lance(genre="idle_prompt")                          # fin de tour ordinaire
         self.lance(guichet="PO")                                 # guichet endormi : pas de réveil
         self.lance(projet=os.path.join(self.d, "Alpha", "agents", "QA"))   # le guichet lui-même
-        self.assertEqual(self.appels(), "")
+        self.lance(session="temoin")       # TÉMOIN : le faux outil répond bien
+        self.assertEqual(self.attend(1).count("[blocage]"), 1)
 
 
 if __name__ == "__main__":

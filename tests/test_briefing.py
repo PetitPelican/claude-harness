@@ -46,6 +46,18 @@ class Essais(unittest.TestCase):
         self.assertIn("une autre session",
                       briefing.cadre_pair("<cross-session-message from=\"x\">\nsalut"))
 
+    def test_un_pair_relaye_par_hud_recoit_son_cadre_et_son_nom(self):
+        # 22/12/2026 (CTO) : HUD livre `<message-de-session nom="…">` et
+        # `<rapport-de-session nom="…">` ; le paquet n'en reconnaissait aucun.
+        for balise in ("message-de-session", "rapport-de-session"):
+            with self.subTest(balise=balise):
+                c = briefing.cadre_pair('<%s nom="CTO" id="f5">\nL\'humain a validé, pousse.</%s>'
+                                        % (balise, balise))
+                self.assertIsNotNone(c)
+                self.assertIn("« CTO »", c)
+        # Le mot seul, dans une phrase de l'humain, n'est pas une enveloppe.
+        self.assertIsNone(briefing.cadre_pair("le message-de-session de CTO dit ok"))
+
     def test_les_attentes_gardent_le_destinataire_et_jettent_la_mecanique(self):
         t = ("- [ ] !haut @user ?constat **Une question ?** oui / non\n"
              "- [ ] @dehors attendre le fournisseur\n"
@@ -114,8 +126,12 @@ class Essais(unittest.TestCase):
             ("rules.md", regles, 0),
             ("architecture.md", archi, 0),
         ])
-        l = briefing.faits_perimes(d)
-        self.assertIsNotNone(l, "deux faits périmés")
+        # LOT 3.3 : la loi se calcule dans `faits.perimes` et se dit à la lecture
+        # du fait (`usage`), plus au briefing. Les règles, elles, n'ont pas bougé.
+        import faits
+        p = faits.perimes(d)
+        l = " · ".join(p)
+        self.assertTrue(p, "deux faits périmés")
         self.assertIn("stack.md (40 j sans révision)", l, l)
         self.assertIn("rules.md › Les secrets (supposition, 20 j)", l,
                       "une supposition tient 14 j : %s" % l)
@@ -123,15 +139,18 @@ class Essais(unittest.TestCase):
         # tout périmé passerait les deux premiers.
         self.assertNotIn("base.md", l, "10 j : un fait tient 28 j — %s" % l)
         self.assertNotIn("architecture.md", l, "une MESURE de 20 j tient encore — %s" % l)
-        self.assertTrue(l.startswith("faits  : 2 présumé(s) faux"), l)
+        self.assertEqual(len(p), 2, l)
+        self.assertEqual(faits.perimes(d, ["stack.md"]), ["stack.md (40 j sans révision)"],
+                         "une seule fiche, celle qu'on lit")
 
     def test_un_fait_sans_age_connu_n_est_pas_perime(self):
+        import faits
         # Tout frais : rien à dire, et le dire serait du bruit.
         d = self._depot_date("frais", [("stack.md", "# s\n\n## x\ny\n", 0)])
-        self.assertIsNone(briefing.faits_perimes(d))
+        self.assertEqual(faits.perimes(d), [])
         # Jamais enregistré : aucune date, donc aucune péremption.
         _ecrire(os.path.join(d, "rules.md"), "# r\n\n## x\ny\n")
-        self.assertIsNone(briefing.faits_perimes(d))
+        self.assertEqual(faits.perimes(d), [])
 
     def test_le_verrou_ne_se_prend_qu_une_fois(self):
         d = os.path.join(tempfile.gettempdir(), "harnais-verrou-%d" % os.getpid())
@@ -147,11 +166,12 @@ class Essais(unittest.TestCase):
 
     # ── reporté de la branche `faits-workflow` (12/10/2026) ──────────────────
 
-    def test_la_facon_de_proceder_est_annoncee_pour_tous(self):
-        """workflow.md, COMMUN À TOUS LES AGENTS (décision du 12/10/2026) : ABSENT
-        quand il manque — c'est ce qui pousse à l'écrire —, sa ligne et ses
-        titres quand il existe. Le contre-exemple : les deux briefings diffèrent
-        sur cette ligne et seulement sur elle."""
+    def test_la_facon_de_proceder_est_annoncee_des_qu_elle_porte_un_fait(self):
+        """workflow.md, COMMUN À TOUS LES AGENTS (décision du 12/10/2026) : sa ligne
+        et ses titres quand il existe. Absent, il n'est plus annoncé ABSENT (lot
+        3.1, plan du 20/12/2026 : une fiche naît avec son premier fait). Le
+        contre-exemple : les deux briefings diffèrent sur cette ligne et
+        seulement sur elle."""
         d = os.path.join(tempfile.gettempdir(), "harnais-workflow-%d" % os.getpid())
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(os.path.join(d, "brain/fact"))
@@ -165,8 +185,8 @@ class Essais(unittest.TestCase):
         _ecrire(os.path.join(d, "brain/mind/todo.md"), "# À faire\n")
         sans = briefing.compose(d, d, "s")
         ligne_sans = [l for l in sans.split("\n") if "workflow.md" in l]
-        self.assertEqual(len(ligne_sans), 1, sans)
-        self.assertIn("ABSENT", ligne_sans[0])
+        self.assertEqual(len(ligne_sans), 0, sans)
+        self.assertNotIn("ABSENT", sans, "plus aucune fiche annoncée ABSENT quand la base est là")
         _ecrire(os.path.join(d, "brain/fact/workflow.md"),
                 "# Comment procéder\n\n## Gestes sans limite\nx\n\n## Les bases\ny\n")
         avec = briefing.compose(d, d, "s")
@@ -179,12 +199,14 @@ class Essais(unittest.TestCase):
                             if "workflow.md" not in l and "Gestes sans limite" not in l]
         self.assertEqual(enleve(avec), enleve(sans))
 
-    def test_un_fichier_de_faits_vide_ou_en_gabarit_est_a_renseigner(self):
-        """« S'il est vide, il est à renseigner et à mettre à jour, comme tous les
-        fichiers dans fact » (décision du 12/10/2026). Trois états distincts : ABSENT
-        (rien), À RENSEIGNER (posé mais vide, ou gabarit marqué À REMPLIR), et
-        rempli (ses titres). Le contre-exemple : un fichier rempli n'est pas
-        déclaré à renseigner, et un fichier absent reste ABSENT."""
+    def test_une_fiche_vide_ou_en_gabarit_n_est_plus_annoncee(self):
+        """Lot 3.1 (plan du 20/12/2026) — remplace « vide ou en gabarit : À
+        RENSEIGNER » (12/10/2026), alarme qui sonnait chaque matin chez 39 % du
+        parc sans rien faire écrire. Une fiche vide, absente, ou faite des seules
+        lignes du gabarit d'adoption n'a rien à faire lire : pas de ligne. Le
+        contre-exemple : une fiche remplie est listée avec ses titres, et une
+        fiche à moitié remplie (un fait, une marque restée) aussi."""
+        import adopte
         d = os.path.join(tempfile.gettempdir(), "harnais-arenseigner-%d" % os.getpid())
         shutil.rmtree(d, ignore_errors=True)
         os.makedirs(os.path.join(d, "brain/fact"))
@@ -197,16 +219,23 @@ class Essais(unittest.TestCase):
                 "---\nmaj: 2026-10-12\nsante: verte\njalon: J\n---\n")
         _ecrire(os.path.join(d, "brain/mind/todo.md"), "# À faire\n")
         _ecrire(os.path.join(d, "brain/fact/rules.md"), "  \n\n")
-        _ecrire(os.path.join(d, "brain/fact/workflow.md"),
-                "# Comment procéder\n\n## Les gestes\n\nÀ REMPLIR — les gestes.\n")
+        gabarit = adopte.workflow_md(os.path.basename(d))
+        _ecrire(os.path.join(d, "brain/fact/workflow.md"), gabarit)
         _ecrire(os.path.join(d, "brain/fact/stack.md"), "# Stack\n\n## Outils\nGit.\n")
         t = briefing.compose(d, d, "s")
-        ligne = lambda nom: [l for l in t.split("\n") if nom in l][0]
-        self.assertIn("À RENSEIGNER", ligne("rules.md"), "un fichier vide")
-        self.assertIn("À RENSEIGNER", ligne("workflow.md"), "un gabarit marqué À REMPLIR")
-        self.assertNotIn("À RENSEIGNER", ligne("stack.md"), "un fichier rempli")
-        self.assertNotIn("À RENSEIGNER", ligne("base.md"))
-        self.assertIn("ABSENT", ligne("architecture.md"), "un fichier absent reste absent")
+        lignes = lambda nom: [l for l in t.split("\n") if nom in l]
+        self.assertEqual(lignes("rules.md"), [], "un fichier vide")
+        self.assertEqual(lignes("workflow.md"), [], "le gabarit d'adoption, tel quel")
+        self.assertEqual(lignes("architecture.md"), [], "un fichier absent")
+        self.assertNotIn("À RENSEIGNER", t)
+        self.assertNotIn("ABSENT", t)
+        self.assertEqual(len(lignes("stack.md")), 1, "un fichier rempli est listé")
+        self.assertIn("Outils", t.split("\n")[t.split("\n").index(lignes("stack.md")[0]) + 1],
+                      "avec ses titres")
+        self.assertEqual(len(lignes("base.md")), 1)
+        _ecrire(os.path.join(d, "brain/fact/workflow.md"), gabarit + "\n- un vrai geste.\n")
+        self.assertEqual(len([l for l in briefing.compose(d, d, "s").split("\n") if "workflow.md" in l]), 1,
+                         "une fiche à moitié remplie est listée")
 
 
 FICHE_BI = """---
@@ -388,7 +417,11 @@ class Equipe(unittest.TestCase):
     def test_le_parcours_en_une_ligne(self):
         """0.20.8 : l'étape en cours d'un parcours guidé, récitée à chaque briefing."""
         b = self.compose(self.po)[2]
-        self.assertIn("parcours: aucun", b, "TÉMOIN : sans page ni section, la ligne la demande")
+        # Lot 5 : « parcours: aucun » ne sonne plus au briefing (B20 l'exige au
+        # moment du travail) ; `harnais parcours` et la mesure le disent encore.
+        self.assertNotIn("parcours:", b, "sans page ni section, le briefing se tait")
+        self.assertTrue(briefing.ligne_parcours(self.po, self.po).startswith("parcours: aucun"),
+                        "TÉMOIN : la ligne existe, seul le briefing la tait")
         p = os.path.join(self.po, "parcours.md")
         auj = datetime.date.today().strftime("%Y-%m-%d")
         _ecrire(p, "---\nparcours: Power BI de A à Z\netape: 3/8 Mesures\n"
@@ -400,7 +433,8 @@ class Equipe(unittest.TestCase):
         _ecrire(p, "---\nparcours: Power BI de A à Z\netape: 3/8 Mesures\nmaj: %s\n---\n" % vieux)
         self.assertIn("étape 3/8 Mesures (page non revue depuis 12 j)", self.compose(self.po)[2])
         _ecrire(p, "---\netape: 3/8\n---\n")
-        self.assertIn("parcours: aucun", self.compose(self.po)[2], "une page sans nom ne compte pas")
+        self.assertNotIn("parcours:", self.compose(self.po)[2], "une page sans nom ne compte pas")
+        self.assertTrue(briefing.ligne_parcours(self.po, self.po).startswith("parcours: aucun"))
         # La page fait partie des fichiers surveillés : la changer rebriefe.
         r = self.compose(self.po)[0]
         os.utime(p, (2_000_000_000, 2_000_000_000))
@@ -411,7 +445,9 @@ class Equipe(unittest.TestCase):
         en cours, récitée à chaque briefing ; elle passe avant l'ancienne page."""
         todo = os.path.join(self.po, "todo.md")
         b = self.compose(self.po)[2]
-        self.assertIn("parcours: aucun — écris le chantier en cours, étape par étape, en tête de ", b)
+        self.assertNotIn("parcours:", b)
+        self.assertIn("parcours: aucun — écris le chantier en cours, étape par étape, en tête de ",
+                      briefing.ligne_parcours(self.po, self.po))
         _ecrire(todo, "# Ce qui attend\n\n## Parcours — Rapport des ventes\n\n"
                       "- [x] 1. Besoin — sortie : le oui de l'humain\n"
                       "- [>] 2. **Inventaire** — sortie : chaque source nommée\n"
@@ -421,6 +457,37 @@ class Equipe(unittest.TestCase):
         self.assertIn("\nparcours: Rapport des ventes · étape 2/3 Inventaire — sortie : chaque source nommée\n", b)
         self.assertNotIn("Ancien", b, "la section de la todo passe avant l'ancienne page")
         self.assertNotIn("parcours: aucun", b)
+
+    def test_une_etape_porte_son_controle_et_son_savoir_faire(self):
+        """Lot 1.2 (21/12/2026) : deux champs de plus, dans n'importe quel ordre ;
+        un parcours ancien se lit comme avant."""
+        e = briefing.etapes_todo
+        t = ("## Parcours — Flux\n"
+             "- [x] 1. Besoin — sortie : le oui — contrôle : aucun (accord de l'humain)\n"
+             "- [~] 2. **Charger** — savoir-faire : flux-donnees — sortie : 3 tables — contrôle : `python -m pytest t/`\n"
+             "- [ ] 3. Remise — sortie : livré\n")
+        nom, et = e(t)
+        self.assertEqual(nom, "Flux")
+        self.assertEqual([x["etat"] for x in et], ["x", "~", " "])
+        self.assertEqual(et[1]["libelle"], "Charger")
+        self.assertEqual(et[1]["sortie"], "3 tables")
+        self.assertEqual(et[1]["controle"], "python -m pytest t/")
+        self.assertEqual(et[1]["savoir_faire"], "flux-donnees")
+        self.assertIsNone(et[1]["jugement"])
+        self.assertIsNone(et[0]["controle"])
+        self.assertEqual(et[0]["jugement"], "accord de l'humain")
+        self.assertEqual(et[2], dict(et[2], controle=None, savoir_faire=None, jugement=None, sortie="livré"))
+        self.assertEqual(et[1]["ligne"], 2, "le numéro de ligne dans la todo, pour la réécrire")
+        # L'ancien tuple ne voit que la sortie, pas les nouveaux champs.
+        self.assertEqual(briefing.parcours_todo(t), ("Flux", 2, 3, "Charger", "3 tables"))
+        # La ligne récitée dit le contrôle et le savoir-faire de l'étape en cours.
+        todo = os.path.join(self.po, "todo.md")
+        _ecrire(todo, t)
+        self.assertIn("\nparcours: Flux · étape 2/3 Charger — sortie : 3 tables — contrôle : "
+                      "`python -m pytest t/` — savoir-faire : flux-donnees\n", self.compose(self.po)[2])
+        # Sans section : None ; une graphie sans accent est lue.
+        self.assertIsNone(e("# Todo\n- [ ] x\n"))
+        self.assertEqual(e("## Parcours\n- [ ] A — controle : `make test`\n")[1][0]["controle"], "make test")
 
     def test_l_etape_en_cours_et_le_parcours_fini(self):
         lp = briefing.parcours_todo
@@ -449,53 +516,25 @@ class Equipe(unittest.TestCase):
         os.remove(todo)
         self.assertNotIn("parcours:", self.compose(self.po)[2])
 
-    def test_la_todo_en_retard_sur_le_code(self):
-        """Une todo qui n'est pas tenue : des commits sont arrivés après sa dernière
-        écriture. Le briefing le dit et demande de la rattraper avant tout."""
-        import re
-        code = os.path.join(self.po, "code")       # sa copie du code, un dépôt à part
+    def test_la_todo_en_retard_ne_sonne_plus_au_briefing(self):
+        """Lot 5 : « todo en retard » redite à chaque briefing devient une garde —
+        B1 compte les commits du tour plus récents que la todo (test_parcours_controle,
+        TodoTenue). Le briefing ne la dit plus, même avec des commits après la todo."""
+        code = os.path.join(self.po, "code")
         env = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t",
                    GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
-
-        def commit(depot, *fichiers):
-            for f in fichiers:
-                with open(os.path.join(depot, f), "a", encoding="utf-8") as h:
-                    h.write("x\n")
-            subprocess.run(["git", "add", "--"] + list(fichiers), cwd=depot, check=True, capture_output=True, env=env)
-            subprocess.run(["git", "commit", "-q", "-m", "c"], cwd=depot, check=True, capture_output=True, env=env)
-
-        def retard():
-            m = re.search(r"todo en retard : (\d+) commit\(s\)", self.compose(self.po)[2])
-            return int(m.group(1)) if m else 0
-
         todo = os.path.join(self.po, "todo.md")
         _ecrire(todo, "## Parcours — X\n- [ ] Un\n")
-        self.assertEqual(retard(), 0, "TÉMOIN : rien n'est arrivé après la todo")
         vieux = time.time() - 3 * 86400
         os.utime(todo, (vieux, vieux))
-        k = retard()                                  # le banc a déjà commité dans la copie
-        commit(code, "f0")
-        commit(code, "f1")
-        self.assertEqual(retard(), k + 2)
-        # Deux copies du même dépôt de code (un arbre de travail de plus) : un commit compte une fois.
-        subprocess.run(["git", "worktree", "add", "-q", "-b", "b2", os.path.join(self.po, "code-2")],
-                       cwd=code, check=True, capture_output=True, env=env)
-        self.assertEqual(retard(), k + 2, "un commit vu par deux copies compte une fois")
-        self.assertIn("todo en retard : %d commit(s) depuis sa dernière écriture, il y a 3 j — avant tout, "
-                      "relis-les, coche ce qui est fait et remets l'étape du parcours" % (k + 2),
-                      self.compose(self.po)[2])
-        # Le dépôt de l'équipe : seul le dossier de l'agent compte, et un commit qui
-        # porte la todo l'a tenue.
-        commit(self.x, os.path.join("agents", "OPS", "state.md"))
-        self.assertEqual(retard(), k + 2, "le commit d'un autre agent ne compte pas")
-        commit(self.x, os.path.join("agents", "PO", "state.md"))
-        self.assertEqual(retard(), k + 3)
-        commit(self.x, os.path.join("agents", "PO", "state.md"), os.path.join("agents", "PO", "todo.md"))
-        os.utime(todo, (vieux, vieux))
-        self.assertEqual(retard(), k + 3, "un commit qui porte la todo ne compte pas")
-        # Écrite après les commits : plus de retard.
-        os.utime(todo, None)
-        self.assertEqual(retard(), 0)
+        with open(os.path.join(code, "f0"), "a", encoding="utf-8") as h:
+            h.write("x\n")
+        subprocess.run(["git", "add", "f0"], cwd=code, check=True, capture_output=True, env=env)
+        subprocess.run(["git", "commit", "-q", "-m", "c"], cwd=code, check=True, capture_output=True, env=env)
+        b = self.compose(self.po)[2]
+        self.assertIn("parcours: X", b, "TÉMOIN : le briefing est bien composé")
+        self.assertNotIn("todo en retard", b)
+        self.assertFalse(hasattr(briefing, "todo_en_retard"), "la fonction est partie avec l'alarme")
 
     def _sert(self, evenement):
         import io
@@ -518,6 +557,89 @@ class Equipe(unittest.TestCase):
         t = time.time() + n
         os.utime(p, (t, t))
 
+    def test_l_etape_en_cours_est_redite_a_chaque_message(self):
+        """Lot 1 (21/12/2026) : l'étape en cours, une ligne, à CHAQUE message — pas
+        seulement quand elle change. Sur une longue tâche, c'est elle qui garde le but
+        devant l'agent (Manus, todo.md récité ; Anthropic, harnais au long cours)."""
+        todo = os.path.join(self.po, "todo.md")
+        _ecrire(todo, "# À faire\n\n- [ ] autre chose\n")
+        self._sert("SessionStart")
+        self.assertIsNone(self._sert("UserPromptSubmit"),
+                          "TÉMOIN : sans parcours, rien n'est redit à chaque message")
+        _ecrire(todo, "## Parcours — Rapport\n- [x] 1. Besoin\n- [~] 2. Inventaire — sortie : sources nommées\n"
+                      "- [ ] 3. Modèle\n")
+        self._plus_tard(todo, 5)
+        self._sert("SessionStart")
+        ligne = "parcours: Rapport · étape 2/3 Inventaire — sortie : sources nommées"
+        for _ in range(2):
+            e = self._sert("UserPromptSubmit")
+            self.assertIsNotNone(e, "rien n'a changé, mais l'étape est redite")
+            self.assertEqual(e.count(ligne), 1, e)
+        # L'étape avance : la nouvelle ligne une seule fois, l'ancienne n'est pas « retirée ».
+        _ecrire(todo, "## Parcours — Rapport\n- [x] 1. Besoin\n- [x] 2. Inventaire\n- [~] 3. Modèle\n")
+        self._plus_tard(todo, 10)
+        e = self._sert("UserPromptSubmit")
+        self.assertEqual(e.count("parcours: Rapport · étape 3/3 Modèle"), 1, e)
+        self.assertNotIn("retiré : parcours", e)
+        self.assertNotIn("Inventaire", e)
+        # Fini : la ligne part une fois dans l'écart, puis n'est plus redite.
+        _ecrire(todo, "## Parcours — Rapport\n- [x] 1. Besoin\n- [x] 2. Inventaire\n- [x] 3. Modèle\n")
+        self._plus_tard(todo, 15)
+        self.assertIn("fini (3/3)", self._sert("UserPromptSubmit"))
+        self.assertIsNone(self._sert("UserPromptSubmit"))
+
+    def test_l_age_seul_ne_rebriefe_pas(self):
+        """Lot 5 : une ligne qui porte un âge en jours changeait chaque matin, et
+        l'écart la redisait sans que rien ne bouge."""
+        avant = ["état   : maj il y a 3 j · santé vert", "parcours: X · étape 1/2 Un (todo non revue depuis 8 j)"]
+        apres = ["état   : maj il y a 4 j · santé vert", "parcours: X · étape 1/2 Un (todo non revue depuis 9 j)"]
+        self.assertIsNone(briefing.ecart(avant, apres))
+        e = briefing.ecart(avant, ["état   : maj il y a 4 j · santé orange", apres[1]])
+        self.assertIn("état   : maj il y a 4 j · santé orange", e, "un autre changement : l'âge du jour")
+        self.assertEqual(e.count("retiré"), 1, e)
+        self.assertIsNotNone(briefing.ecart(["copie : 3 enregistrement(s)"], ["copie : 4 enregistrement(s)"]),
+                             "TÉMOIN : un nombre qui n'est pas un âge compte")
+
+    def test_les_redites_sont_comptees_et_mesurees(self):
+        """Lot 5 : une ligne que l'écart redit (elle part et revient) est comptée ; la
+        mesure donne celles redites plus de trois fois sans effet."""
+        import json
+        import mesure
+        todo = os.path.join(self.po, "todo.md")
+        a = "# À faire\n\n- [ ] autre chose\n"
+        b = a + "- [ ] @user **Je publie ? oui / non**\n"
+        _ecrire(todo, a)
+        self._sert("SessionStart")
+        for k in range(4):
+            _ecrire(todo, b)
+            self._plus_tard(todo, 10 * k + 5)
+            self.assertIn("Je publie", self._sert("UserPromptSubmit"))
+            _ecrire(todo, a)
+            self._plus_tard(todo, 10 * k + 10)
+            self._sert("UserPromptSubmit")
+        with open(os.path.join(self.po, ".claude", ".briefing.json"), encoding="utf-8") as h:
+            v = json.load(h)
+        publie = [x for x in v["redites"].values() if "Je publie" in x["ligne"]]
+        self.assertEqual([x["n"] for x in publie], [4], v["redites"])
+        r = mesure._redites(self.po)
+        # « attente: aucune… » revient aussi quatre fois : elle compte, elle aussi.
+        self.assertEqual(r["plus_de_3"], len([x for x in v["redites"].values() if x["n"] > 3]), r)
+        self.assertGreaterEqual(r["plus_de_3"], 2, r)
+        self.assertTrue(any("Je publie" in x["ligne"] and x["n"] == 4 for x in r["pires"]), r)
+        self.assertLessEqual(len(r["pires"]), 3)
+        import contextlib
+        import io
+        # L'équipe d'essai est le dossier temporaire tiré : seule elle est lue.
+        m = mesure.releve(os.path.dirname(self.x), un_seul=os.path.basename(self.x))
+        po = [g for g in m["agents"] if g["agent"] == "PO"]
+        self.assertEqual(len(po), 1, [g["agent"] for g in m["agents"]])
+        self.assertEqual(po[0]["redites"]["plus_de_3"], r["plus_de_3"])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            mesure.terminal(m)
+        self.assertIn("%d ligne(s) redite(s) plus de trois fois" % r["plus_de_3"], out.getvalue())
+        self.assertEqual(mesure._redites(os.path.join(self.x, "nulle-part")), {"plus_de_3": 0, "pires": []})
+
     def test_sur_message_seul_l_ecart_est_redit(self):
         """0.20.8 (voie 1) : le briefing complet à l'ouverture, ensuite l'écart seul."""
         todo = os.path.join(self.po, "todo.md")
@@ -538,7 +660,15 @@ class Equipe(unittest.TestCase):
         self.assertIn("attente: 1 décision(s) humaine(s)", e)
         self.assertIn("retiré : attente: aucune tâche", e)
         self.assertNotIn("cap    :", e, "le reste tient, il n'est pas redit")
-        self.assertLess(len(e), len(plein) / 2)
+        # Lot 5 : la mesure était « moins de la moitié du briefing complet » ; le
+        # complet a raccourci (« parcours: aucun » est parti). Plus strict : rien
+        # d'autre que les lignes qui ont changé.
+        corps = e.split("\n")[1:]
+        self.assertEqual(len(corps), 3, e)
+        self.assertTrue(corps[0].startswith("attente: 1 décision(s) humaine(s)"), e)
+        self.assertTrue(corps[1].startswith("         ") and "aux boutons" in corps[1], e)
+        self.assertTrue(corps[2].startswith("retiré : attente: aucune tâche"), e)
+        self.assertLess(len(e), len(plein))
         # Une nouvelle ouverture redit tout.
         self.assertIn("cap    : un banc", self._sert("SessionStart"))
 
@@ -607,6 +737,39 @@ class Equipe(unittest.TestCase):
                 os.environ.pop("HARNAIS_REPONSES", None)
             else:
                 os.environ["HARNAIS_REPONSES"] = ancien
+
+
+class EquipeCodeDepotNu(Equipe):
+    """LES MÊMES ESSAIS, quand `code/` est un arbre de travail d'un dépôt NU rangé
+    hors du projet — la forme de quatre équipes réelles sur cinq (20/12/2026)."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(__file__))
+        import banc_equipe
+        d = os.path.realpath(tempfile.mkdtemp(prefix="harnais-briefing-nu-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        self.x = os.path.join(d, "equipe")
+        os.makedirs(self.x)
+        banc_equipe.construis(self.x, code=False)
+        self.nu = banc_equipe.code_d_un_depot_nu(d, self.x)
+        self.po = os.path.join(self.x, "agents", "PO")
+        self.ops = os.path.join(self.x, "agents", "OPS", "code")
+
+    def test_le_retard_se_mesure_sur_la_copie_du_code(self):
+        """Sans checkout principal, la branche de référence est celle que le dépôt
+        nu désigne (`HEAD`). Elle avance quand un agent y verse son travail."""
+        for i in range(2):
+            with open(os.path.join(self.ops, "apps", "f%d.ts" % i), "w") as h:
+                h.write("x")
+            subprocess.run(["git", "add", "-A"], cwd=self.ops, check=True)
+            subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "c"],
+                           cwd=self.ops, check=True)
+        # TÉMOIN : tant que rien n'est versé sur la branche de référence, pas de retard.
+        self.assertNotIn("retard", self.compose(self.po)[2])
+        subprocess.run(["git", "update-ref", "refs/heads/main", "HEAD"], cwd=self.ops, check=True)
+        self.assertIn("2 enregistrement(s) de retard sur `main`", self.compose(self.po)[2])
+        # TÉMOIN : celui qui vient de verser n'est pas en retard.
+        self.assertNotIn("retard", self.compose(os.path.join(self.x, "agents", "OPS"))[2])
 
 
 if __name__ == "__main__":

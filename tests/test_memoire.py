@@ -373,5 +373,62 @@ class Equipe(unittest.TestCase):
         self.assertTrue(memoire.a_des_faits(Forme.Equipe))
 
 
+class CodeDUnDepotNu(unittest.TestCase):
+    """UN ARBRE DE TRAVAIL D'UN DÉPÔT NU EST UN DÉPÔT (20/12/2026).
+
+    Mesuré sur un poste réel : quatre équipes sur cinq rangent le code dans un
+    dépôt nu hors du projet. Il n'y a alors aucun checkout principal, et le
+    résolveur rendait « hors dépôt » dès que git tournait dans `code/`."""
+
+    def setUp(self):
+        sys.path.insert(0, os.path.dirname(__file__))
+        import banc_equipe
+        self.banc = banc_equipe
+        self.d = os.path.realpath(tempfile.mkdtemp(prefix="harnais-nu-"))
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.x = os.path.join(self.d, "equipe")
+        os.makedirs(self.x)
+        banc_equipe.construis(self.x, code=False)
+        self.nu = banc_equipe.code_d_un_depot_nu(self.d, self.x)
+        self.po = os.path.join(self.x, "agents", "PO")
+        self.code = os.path.join(self.po, "code")
+
+    def test_git_dans_le_code_position_dans_l_agent(self):
+        self.assertIsNone(racine_depot(self.code), "le bâti doit être sans checkout principal")
+        r = memoire.resous_depuis(self.code, self.po)
+        self.assertEqual((r.forme, r.nom_agent, r.mind), (Forme.Equipe, "PO", self.po))
+        self.assertEqual(r.arbre, self.code)
+        self.assertEqual(r.racine, self.code, "sans principal, l'arbre courant en tient lieu")
+        self.assertNotEqual(r.racine, r.projet, "git ne tourne pas dans la mémoire")
+
+    def test_depuis_le_fond_de_sa_copie_du_code(self):
+        r = resous(os.path.join(self.code, "apps"))
+        self.assertEqual((r.forme, r.nom_agent, r.projet), (Forme.Equipe, "PO", self.x))
+        self.assertEqual(r.workspace, os.path.join(self.x, "shared"))
+
+    def test_le_carnet_se_trouve_depuis_le_code_comme_depuis_l_agent(self):
+        import carnet
+        partage = os.path.join(self.x, "shared")
+        self.assertEqual(carnet.espace(self.code, False), partage)
+        self.assertEqual(carnet.espace(self.po, False), partage)
+
+    def test_un_projet_seul_arbre_d_un_depot_nu_est_lu_comme_un_projet(self):
+        seul = os.path.join(self.d, "seul")
+        self.banc._git(self.nu, "worktree", "add", "-q", "-b", "seul", seul)
+        mkdirs(seul, BRAIN, "fact")
+        mkdirs(seul, BRAIN, "mind")
+        r = resous(seul)
+        self.assertEqual(r.forme, Forme.Brain)
+        self.assertEqual(r.fact, os.path.join(seul, BRAIN, "fact"))
+
+    def test_temoins_negatifs(self):
+        """Hors de tout dépôt, et DANS le dépôt nu lui-même (aucun arbre de
+        travail) : toujours rien à résoudre."""
+        ailleurs = os.path.join(self.d, "ailleurs")
+        os.makedirs(ailleurs)
+        self.assertEqual(resous(ailleurs).forme, Forme.HorsDepot)
+        self.assertEqual(resous(self.nu).forme, Forme.HorsDepot)
+
+
 if __name__ == "__main__":
     unittest.main()

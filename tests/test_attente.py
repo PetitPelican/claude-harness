@@ -754,8 +754,13 @@ class Equipe(unittest.TestCase):
         self.assertEqual(code, 2, err)
         self.assertIn("neuf.ts", err)
         self.assertIn("`todo.md`", err, "nommé depuis le dossier de l'agent")
-        # TÉMOIN : le todo à jour, le tour finit.
+        # TÉMOIN : le todo à jour, B1 se tait. Il n'a pas d'étape en cours : B20
+        # (lot 1.8) le dit une fois dans la session, puis le tour finit.
         os.utime(os.path.join(po, "todo.md"), None)
+        code, err = fin_de_tour()
+        self.assertEqual(code, 2, err)
+        self.assertIn("sans étape en cours", err)
+        self.assertNotIn("neuf.ts", err)
         self.assertEqual(fin_de_tour()[0], 0)
 
 
@@ -862,6 +867,94 @@ class EssaisMotif(unittest.TestCase):
         rc, err = self.tour_avec("- [ ] !haut @user Les restes de l'ancien outil sont toujours là.\n", "Point fait.")
         self.assertEqual(rc, 2, err)
         self.assertIn("CONSTATS", err)
+
+
+class EssaisPurge(unittest.TestCase):
+    """La purge emporte les témoins de SESSION, jamais ceux d'un agent."""
+
+    def test_les_temoins_de_session_partent_ceux_d_agent_restent(self):
+        import time
+        d = os.path.realpath(tempfile.mkdtemp(prefix="harnais-purge-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        ancien = os.environ.get("CLAUDE_PLUGIN_DATA")
+        os.environ["CLAUDE_PLUGIN_DATA"] = d
+        self.addCleanup(lambda: os.environ.pop("CLAUDE_PLUGIN_DATA", None) if ancien is None
+                        else os.environ.__setitem__("CLAUDE_PLUGIN_DATA", ancien))
+        ed = attente.etat_dir()
+        os.makedirs(ed)
+        vieux = time.time() - 9 * 86400
+        noms = {"s1.bloc": True, "s1.registre": True,
+                # L'état par session du juge des faits, retiré le 20/12/2026.
+                "s1.experts.json": True,
+                # Lot 3 : la question des faits proposés, la péremption dite à la lecture.
+                "s1.candidats": True, "s1.perimes": True, "s1.cloture": True,
+                # Le chantier suivi par agent (lot 3.5) : durable, jamais purgé.
+                "chantier-c-alpha.json": False,
+                # Par agent, cumulatifs : jamais.
+                "PO.carnet": False, "alpha-0123abcd-PO.carnet": False, "PO.tete": False,
+                "PO.pousse": False, "blocages.log": False, "synchro-0123.json": False}
+        for n in noms:
+            attente.ecrit(os.path.join(ed, n), "x")
+            os.utime(os.path.join(ed, n), (vieux, vieux))
+        # TÉMOIN : récent, un témoin de session reste.
+        attente.ecrit(os.path.join(ed, "s2.experts.json"), "x")
+        attente.purge_temoins(7)
+        for n, part in noms.items():
+            self.assertEqual(not os.path.exists(os.path.join(ed, n)), part, n)
+        self.assertTrue(os.path.exists(os.path.join(ed, "s2.experts.json")))
+
+
+class EssaisTemoinParProjet(unittest.TestCase):
+    """LE TÉMOIN DU CARNET EST PAR PROJET ET PAR AGENT, EN ÉQUIPE (20/12/2026)."""
+
+    def equipe(self, d, nom):
+        sys.path.insert(0, os.path.dirname(__file__))
+        import banc_equipe
+        import memoire
+        x = os.path.join(d, nom)
+        os.makedirs(x)
+        banc_equipe.construis(x)
+        return memoire.resous(os.path.join(x, "agents", "PO"))
+
+    def test_deux_po_de_deux_projets_n_ont_pas_le_meme_temoin(self):
+        d = os.path.realpath(tempfile.mkdtemp(prefix="harnais-cle-"))
+        self.addCleanup(shutil.rmtree, d, True)
+        a, b = self.equipe(d, "alpha"), self.equipe(d, "beta")
+        ca, cb = attente.cle_temoin("PO", a), attente.cle_temoin("PO", b)
+        self.assertNotEqual(ca, cb)
+        self.assertTrue(ca.startswith("alpha-") and ca.endswith("-PO"), ca)
+        self.assertEqual(ca, attente.cle_temoin("PO", a), "stable d'un tour à l'autre")
+        # Deux projets du MÊME nom, rangés ailleurs : l'empreinte du chemin tranche.
+        autre = self.equipe(os.path.join(d, "alpha", "shared"), "alpha")
+        self.assertNotEqual(ca, attente.cle_temoin("PO", autre))
+
+    def test_hors_equipe_le_temoin_garde_son_nom(self):
+        import memoire
+        self.assertEqual(attente.cle_temoin("mon projet", memoire.Resolution()), "mon-projet")
+        self.assertEqual(attente.cle_temoin("mon projet", None), "mon-projet")
+
+    def test_l_ancien_repere_n_est_repris_que_s_il_est_de_ce_depot(self):
+        b, d, z = _banc("reprise")
+        ancien = os.path.join(b, "agent.tete")
+        tete = lis(ancien).strip()
+        # Repris : il désigne un commit de CE dépôt.
+        neuf = os.path.join(b, "projet-agent.tete")
+        attente.reprends_tete(d, neuf, ancien)
+        self.assertEqual(lis(neuf).strip(), tete)
+        # Et la garde mord dès le premier tour d'après, au lieu de repartir de rien.
+        _commit(d, "partage/a.txt", "1")
+        self.assertEqual(tour_carnet(d, neuf, z, False), ["partage/a.txt"])
+        # Déjà là : on n'y touche pas.
+        attente.ecrit(ancien, "0" * 40)
+        avant = lis(neuf)
+        attente.reprends_tete(d, neuf, ancien)
+        self.assertEqual(lis(neuf), avant)
+        # TÉMOIN : le repère d'un homonyme — un commit d'un AUTRE dépôt — n'est pas repris.
+        for etranger in ("0" * 40, "pas une empreinte", ""):
+            attente.ecrit(ancien, etranger)
+            autre = os.path.join(b, "autre-agent.tete")
+            attente.reprends_tete(d, autre, ancien)
+            self.assertFalse(os.path.exists(autre), etranger)
 
 
 if __name__ == "__main__":

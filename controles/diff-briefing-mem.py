@@ -19,7 +19,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import temoins
 
 S = pathlib.Path(sys.argv[1])/"bfmem"
-shutil.rmtree(S, ignore_errors=True); S.mkdir(parents=True)
+temoins.efface(S); S.mkdir(parents=True)
 PY = str(pathlib.Path.home()/".claude/hooks/briefing.py")
 RS = os.environ.get("HARNAIS_BIN") or str(pathlib.Path.home()/"Agentic/claude-harnais/bin/harnais")
 AUJ = datetime.date.today()
@@ -41,8 +41,13 @@ g("add","-A"); g("commit","-q","-m","socle")
 # programme corrigé ne regarde plus.
 slug = "".join(c if c.isalnum() and c.isascii() else "-"
                for c in str(d.resolve()))
-mem = pathlib.Path.home()/".claude/projects"/slug/"memory"
-shutil.rmtree(mem.parent, ignore_errors=True); mem.mkdir(parents=True)
+# LA MAISON EST CELLE DU BAC (21/12/2026). Le contrôle écrivait sa mémoire
+# fabriquée dans le VRAI `~/.claude/projects/` du poste, et le briefing y lisait
+# le compte de celui qui lance le banc (forfait, ligne « Sous-agents ») : un
+# même code rendait un bloc différent selon le poste.
+MAISON = S/"maison"
+mem = MAISON/".claude/projects"/slug/"memory"
+temoins.efface(mem.parent); mem.mkdir(parents=True)
 for i in range(5):
     (mem/f"note-{i}.md").write_text(f"# note {i}\n")
 (mem/"MEMORY.md").write_text("- index\n")
@@ -56,6 +61,7 @@ ref = json.dumps(usage, ensure_ascii=False, indent=1, sort_keys=True)
 
 def lance(argv):
     e = dict(os.environ); e["CLAUDE_PROJECT_DIR"] = str(d)
+    e["HOME"] = e["USERPROFILE"] = str(MAISON)
     e.pop("CLAUDE_PLUGIN_DATA", None)
     entree = json.dumps({"hook_event_name": "SessionStart", "cwd": str(d),
                          "session_id": "s"})
@@ -84,7 +90,7 @@ produit = {"briefing-servi": a or "(aucun)", "usage-reecrit": apres}
 
 if GEL:
     if alertes:
-        shutil.rmtree(mem.parent, ignore_errors=True)
+        temoins.efface(mem.parent)
         raise SystemExit("GEL REFUSÉ :\n  " + "\n  ".join(alertes))
     cas = [("briefing-servi", "mémoire fabriquée : 5 notes, ménage vieux de 40 j",
             produit["briefing-servi"]),
@@ -92,7 +98,7 @@ if GEL:
             produit["usage-reecrit"])]
     f = temoins.fige("briefing-mem", cas, ("briefing-servi", "usage-reecrit"),
                      [PY], MASQUE)
-    shutil.rmtree(mem.parent, ignore_errors=True)
+    temoins.efface(mem.parent)
     print("témoin figé :", f)
     sys.exit(0)
 
@@ -105,32 +111,38 @@ if GEL:
 # qu'on a refigé sans retirer ceci.
 ANCIEN, NOUVEAU = "`claude-memoire` pour voir", "`harnais curateur` pour voir"
 _renomme = [0]
-# LA DIVERGENCE VOULUE DU 12/10/2026 — `workflow.md` pour tous (décision du commanditaire : « on
-# doit intégrer un fichier workflow.md dans le folder fact aussi, pour tous les
-# agents »). Le briefing l'annonce partout, ABSENT quand il manque, ce que le
-# témoin figé ne faisait pas. Retirée du RENDU seulement, comme dans
-# `diff-briefing.py` ; et elle doit l'avoir été au moins une fois.
-WORKFLOW = re.compile(r"^ {2,}\S*workflow\.md .*\n(?: {6}\S.*\n)?", re.M)
-_workflow = [0]
+# LA DIVERGENCE VOULUE DU LOT 3.1 (plan approuvé le 20/12/2026) — elle remplace
+# celle du 12/10/2026 (`workflow.md` annoncé ABSENT pour tous), devenue sans
+# objet : une fiche naît avec son premier fait, et le briefing ne liste plus une
+# fiche du socle absente. Retirée côté TÉMOIN (`temoins.sans_fiches_vides`),
+# comme dans `diff-briefing.py` ; elle doit mordre au moins une fois.
+_fiches = [0]
+# LOT 3.5 : la ligne « état » sans alarme de fraîcheur (`temoins.sans_fraicheur`).
+_fraicheur = [0]
+# La ligne `parcours:` de la 0.20.12 n'est plus retirée (lot 5, 21/12/2026) : ces
+# cas ne la recevaient que sous la forme « parcours: aucun », que le briefing tait
+# désormais. Comme dans `diff-briefing.py`, son retour serait un écart.
 def renomme(x, cote):
-    if cote == "temoin" and ANCIEN in x:
-        _renomme[0] += 1
-        return x.replace(ANCIEN, NOUVEAU)
-    if cote != "temoin" and isinstance(x, str):
-        x, n = WORKFLOW.subn("", x)
-        _workflow[0] += n
+    if cote == "temoin":
+        if isinstance(x, str) and ANCIEN in x:
+            _renomme[0] += 1
+            x = x.replace(ANCIEN, NOUVEAU)
+        return temoins.sans_fraicheur(temoins.sans_fiches_vides(x, (), _fiches), _fraicheur)
     return x
 
 ecarts, ligne = temoins.compare("briefing-mem", produit, MASQUE, renomme)
+if not _fraicheur[0]:
+    ecarts.append("DIVERGENCE DÉCLARÉE SANS OBJET (lot 3.5) — aucune ligne « état » à "
+                  "fraîcheur dans le témoin : retirer `sans_fraicheur` de ce contrôle.")
 if not _renomme[0]:
     ecarts.append("DIVERGENCE DÉCLARÉE SANS OBJET — le témoin ne cite plus "
                   "`claude-memoire` : retirer le renommage de ce contrôle.")
-if not _workflow[0]:
-    ecarts.append("DIVERGENCE DÉCLARÉE SANS OBJET — le rendu n'annonce plus "
-                  "`workflow.md` : retirer cette exception.")
+if not _fiches[0]:
+    ecarts.append("DIVERGENCE DÉCLARÉE SANS OBJET — le témoin ne porte plus de fiche "
+                  "ABSENT : retirer l'exception du lot 3.1.")
 ecarts = alertes + ecarts
 print("%s · %s" % (ligne, ligne_mem[0] if ligne_mem else "AUCUNE ligne mémoire"))
 print()
 print("\n\n".join(ecarts) or "ÉCARTS : AUCUN — même ligne servie, même registre réécrit")
-shutil.rmtree(mem.parent, ignore_errors=True)
+temoins.efface(mem.parent)
 sys.exit(1 if ecarts else 0)

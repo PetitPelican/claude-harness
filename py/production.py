@@ -231,6 +231,109 @@ def _jetons(cmd, profondeur=0):
     if profondeur < 3:
         for d in dedans:
             out.extend(["\n"] + _jetons(d, profondeur + 1))
+    if profondeur == 0:
+        if _INTERPRETE.search(cmd):
+            for x in appels_de_code(cmd):
+                out.extend(["\n"] + _jetons(x, 1))
+        out = _normalise(out)
+    return out
+
+
+# ── les détours (audit du CTO, 22/12/2026) ───────────────────────────────
+# `G=git; $G push origin main`, `git -c alias.p=push p origin main`, un
+# interprète qui lance `git push` : la Production et les envois passaient.
+
+_AFFECTE = re.compile(r"^([A-Za-z_]\w*)=([A-Za-z0-9._/@+:-]+)$")
+_VARIABLE = re.compile(r"^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))$")
+_INTERPRETE = re.compile(r"(?:^|[\s;&|(/\\])(?:python3?|py|node|deno|bun|ruby|perl|php)"
+                         r"(?:\.exe)?(?=[\s;&|)])", re.I)
+_LISTE = re.compile(r"(?:subprocess\.\w+|check_call|check_output|Popen|spawnSync|execFileSync|"
+                    r"execFile|spawn|system)\s*\(\s*\[([^\]]*)\]")
+_TEXTE = re.compile(r"(?:os\.system|os\.popen|subprocess\.\w+|execSync|exec|shell_exec|"
+                    r"system|popen|Popen|check_output|check_call)\s*\(\s*(['\"`])(.*?)\1")
+_PROG_LISTE = re.compile(r"(?:spawnSync|spawn|execFileSync|execFile)\s*\(\s*(['\"])([\w.-]+)\1"
+                         r"\s*,\s*\[([^\]]*)\]")
+_LITTERAL_CODE = re.compile(r"(['\"])(.*?)\1")
+
+
+def appels_de_code(cmd):
+    """Les commandes qu'un code d'interprète lance, écrites en clair :
+    `subprocess.run(['git','push',…])`, `os.system("git push …")`,
+    `execSync('git push …')`, `spawnSync('git', ['push', …])`."""
+    out = []
+    for m in _LISTE.finditer(cmd):
+        mots = [x.group(2) for x in _LITTERAL_CODE.finditer(m.group(1))]
+        if mots:
+            out.append(" ".join(mots))
+    for m in _TEXTE.finditer(cmd):
+        out.append(m.group(2))
+    for m in _PROG_LISTE.finditer(cmd):
+        out.append(" ".join([m.group(2)] + [x.group(2) for x in _LITTERAL_CODE.finditer(m.group(3))]))
+    return out
+
+
+def _normalise(jetons):
+    """Variables écrites en clair sur la ligne remplacées ; un programme dans une
+    variable inconnue, suivi de `push`/`merge` (`pr`/`api`), lu comme git (gh) ;
+    alias git donnés en ligne (`-c alias.X=…`) dépliés."""
+    connues = {}
+    for t in jetons:
+        m = _AFFECTE.match(t)
+        if m:
+            connues[m.group(1)] = m.group(2)
+    out, tete = [], True
+    for k, t in enumerate(jetons):
+        m = _VARIABLE.match(t)
+        if m:
+            nom = m.group(1) or m.group(2)
+            if nom in connues:
+                t = connues[nom]
+            elif tete:
+                suivant = jetons[k + 1] if k + 1 < len(jetons) else ""
+                t = {"push": "git", "merge": "git", "pr": "gh", "api": "gh"}.get(suivant, t)
+        out.append(t)
+        tete = t in FINS or (tete and _AFFECTE.match(t) is not None)
+    return _alias_git(out)
+
+
+def _alias_git(jetons):
+    import shlex
+    out, i = [], 0
+    while i < len(jetons):
+        if _programme(jetons[i]) != "git":
+            out.append(jetons[i])
+            i += 1
+            continue
+        fin = i + 1
+        while fin < len(jetons) and jetons[fin] not in FINS:
+            fin += 1
+        alias, k, verbe = {}, i + 1, None
+        while k < fin:
+            u = jetons[k]
+            if u == "-c" and k + 1 < fin:
+                cle, egal, val = jetons[k + 1].partition("=")
+                if egal and cle.lower().startswith("alias."):
+                    alias[cle[6:]] = val
+                k += 2
+                continue
+            if u.startswith("-"):
+                k += 2 if u in PORTEUSES else 1
+                continue
+            verbe = k
+            break
+        if verbe is not None and jetons[verbe] in alias:
+            val = alias[jetons[verbe]]
+            try:
+                mots = shlex.split(val.lstrip("!"))
+            except ValueError:
+                mots = val.lstrip("!").split()
+            if val.startswith("!"):
+                out.extend(mots + jetons[verbe + 1:fin])        # un alias de shell
+            else:
+                out.extend(jetons[i:verbe] + mots + jetons[verbe + 1:fin])
+        else:
+            out.extend(jetons[i:fin])
+        i = fin
     return out
 
 

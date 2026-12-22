@@ -35,7 +35,7 @@ racine=$(cd "$(dirname "$0")/.." 2>/dev/null && pwd)
 sous="$1"
 code=1
 # Les gardes qui REFUSENT quand le paquet ne peut pas juger (main.py, _REFUSE).
-case "$sous" in mind-guard|consignes|production|coffre|garde-commande) code=2 ;; esac
+case "$sous" in mind-guard|consignes|production|coffre|garde-commande|sous-agent|contournement) code=2 ;; esac
 
 # Sous Antigravity (il pose PLUGIN_ROOT, jamais CLAUDE_PLUGIN_ROOT) un code de
 # sortie ne refuse rien : le geste part. Les gardes de l'irréversible écrivent

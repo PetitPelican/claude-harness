@@ -668,13 +668,16 @@ def _git_ok(cwd, *a):
 def _regles(projet):
     """Les règles d'une équipe neuve. Avec un agent de type OPS, la Production est
     fermée d'office : c'est l'organisation voulue le
-    14/10/2026 (`main` sur sa seule demande, OPS seul à pousser, laissez-passer)."""
-    import adopte
+    14/10/2026 (`main` sur sa seule demande, OPS seul à pousser, laissez-passer).
+    Sans OPS, pas de fiche : elle naîtra avec sa première règle (lot 3.1). Avec,
+    la fiche porte un fait — la Production fermée —, pas un gabarit."""
     ops = [n for n, m in _TYPES.items() if m == "ops"]
     if not ops:
-        return adopte.rules_md(projet)
+        return None
     return ("---\nproduction: main, master, production\nproduction-agent: %s\n"
-            "production-duree: 15\n---\n\n" % ops[0]) + adopte.rules_md(projet)
+            "production-duree: 15\n---\n\n# Règles — %s\n\n## Ce qu'on ne franchit pas\n\n"
+            "- La Production : seul %s y pousse, avec un laissez-passer de l'humain.\n"
+            % (ops[0], projet, ops[0]))
 
 
 def naissance(x, noms, code, appliquer):
@@ -709,15 +712,13 @@ def naissance(x, noms, code, appliquer):
     jour = datetime.date.today().isoformat()
     poses = [(j(x, ".gitignore"), GITIGNORE_EQUIPE),
              (j(x, "fact", "base.md"), adopte.base_md(projet)),
-             (j(x, "fact", "stack.md"), adopte.stack_md(projet)),
-             (j(x, "fact", "architecture.md"), adopte.architecture_md(projet)),
              (j(x, "fact", "rules.md"), _regles(projet)),
-             (j(x, "fact", "workflow.md"), adopte.workflow_md(projet)),
              (j(x, "fact", "roles.md"), adopte.roles_md(noms)),
              (j(x, "docs", "decisions.md"), DECISIONS),
              (j(x, "shared", "LISEZMOI.md"), CARNET_LISEZMOI),
              (j(x, "assets", "LISEZMOI.md"), "# Livrables\n\nLogos, maquettes, exports : un seul "
                                              "exemplaire, ici.\n")]
+    poses = [(f, t) for f, t in poses if t is not None]     # pas de règles sans OPS (lot 3.1)
     if not _TYPES:
         poses.append((j(x, "CLAUDE.md"), CLAUDE_PROJET.replace("{PROJET}", projet)))
     _p("\n  NAISSANCE D'UNE ÉQUIPE — un dossier par agent   %s" % x)

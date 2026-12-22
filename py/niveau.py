@@ -391,12 +391,8 @@ def _plan_poses(pl):
         if not os.path.exists(p) and not _arrive(pl, p):
             pl.poses.append((p, quoi, c))
 
-    if not _expert(pl):
-        pose(j(fact, "stack.md"), "avec quoi c'est fait, à remplir", adopte.stack_md(nom))
-        pose(j(fact, "architecture.md"), "comment c'est agencé, à remplir", adopte.architecture_md(nom))
-        pose(j(fact, "rules.md"), "ce qu'on ne franchit pas, à remplir", adopte.rules_md(nom))
+    # Une fiche naît avec son premier fait (lot 3.1) : seule la base est posée.
     pose(j(fact, "base.md"), "le cap, à remplir", adopte.base_md(nom))
-    pose(j(fact, "workflow.md"), "comment procéder, à remplir", adopte.workflow_md(nom))
     if pl.equipe:
         pose(j(fact, "roles.md"), "qui tient quoi, et les zones partagées", adopte.roles_md(pl.agents))
         for a in pl.agents:

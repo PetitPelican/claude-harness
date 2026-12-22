@@ -25,28 +25,35 @@ long-running agents »).
 
 Au départ, écrire les huit étapes en tête de la todo, dans la section « Parcours » (le
 savoir-faire `parcours` en donne la forme) ; avancer la case à chaque changement
-d'étape. Le briefing récite l'étape en cours en une ligne, à chaque démarrage et après
-chaque changement.
+d'étape. Le briefing récite l'étape en cours en une ligne, à chaque message.
 
 ```markdown
 ## Parcours — Power BI de A à Z : <le rapport>
 
-- [x] 1. Besoin — sortie : fiche de besoin validée par l'humain
+- [x] 1. Besoin — sortie : fiche de besoin validée par l'humain — contrôle : aucun (oui de l'humain)
       fait le JJ/MM : fiche <chemin>, oui de l'humain
-- [x] 2. Inventaire — sortie : carte et connexion notées
+- [x] 2. Inventaire — sortie : carte et connexion notées — contrôle : aucun (relevé)
       fait : 3 pages, 41 visuels, modèle 12 tables ; connexion retenue
-- [x] 3. Modèle — sortie : requêtes de structure vertes
+- [x] 3. Modèle — sortie : requêtes de structure vertes — contrôle : aucun (requêtes au connecteur, notées en ligne de suite)
       rien à changer (vérifié : clés uniques, relations 1-n)
-- [>] 4. Mesures — sortie : chaque mesure rend sa valeur de référence (écart nul)
-- [ ] 5. Plan des pages ⏸ — sortie : plan validé par l'humain
-- [ ] 6. Pages et visuels — sortie : la carte montre chaque page du plan
-- [ ] 7. Contrôle — sortie : le tableau du fini rempli
-- [ ] 8. Remise ⏸ — sortie : le oui de l'humain
+- [>] 4. Mesures — sortie : chaque mesure rend sa valeur de référence (écart nul) — contrôle : aucun (requêtes au connecteur, écart noté en ligne de suite)
+- [ ] 5. Plan des pages ⏸ — sortie : plan validé par l'humain — contrôle : aucun (oui de l'humain)
+- [ ] 6. Pages et visuels — sortie : la carte montre chaque page du plan — contrôle : aucun (carte relue page par page)
+- [ ] 7. Contrôle — sortie : le tableau du fini rempli — contrôle : aucun (tableau du fini) — savoir-faire : verification-before-completion
+- [ ] 8. Remise ⏸ — sortie : le oui de l'humain — contrôle : aucun (oui de l'humain)
 ```
 
 Sous une étape finie, une ligne de suite dit sa preuve de sortie. Une étape reprise
 après un échec se note aussi, avec sa cause. Un parcours commencé avant la 0.20.12
 dans une page `parcours.md` reste lu, mais la section de la todo passe devant.
+
+**Les contrôles.** Les preuves de Power BI passent surtout par le connecteur (une
+requête DAX, un écart), que `harnais parcours controle` ne peut pas jouer : ces
+étapes se disent « contrôle : aucun (raison) », elles sont comptées à part, et leur
+preuve s'écrit en ligne de suite. Quand le projet a une commande qui prouve une
+étape (un script qui rejoue les requêtes de référence et sort en non nul sur un
+écart, un analyseur des fichiers PBIR), elle prend la place du « aucun » avant que
+l'étape commence ; ensuite elle ne se change plus.
 
 ## Les outils
 

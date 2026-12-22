@@ -26,6 +26,9 @@ CE QU'ELLE REFUSE — seulement ce qui se reconnaît sans deviner :
   erreurs avalées    dans le code, un `except:`/`except Exception:` suivi de `pass`, un
                      `catch {}` vide, ou un silence de vérificateur ajouté (`# type: ignore`,
                      `@ts-ignore`, `@ts-nocheck`, `eslint-disable`, `# pylint: disable`)
+  conditions         dans la todo (lot 1.6) : le contrôle d'une étape commencée retiré
+  d'acceptation      ou changé, un parcours inachevé retiré, un contrôle neuf vide de sens
+                     (`true`, `:`, un simple `echo`, une vérification suivie de `|| true`)
 
 Ce qu'elle ne voit pas, et le dit : une valeur en dur qui répond aux entrées d'un essai ;
 un contournement écrit autrement que ces formes. Elle ne juge que le geste, pas le tour :
@@ -145,8 +148,85 @@ def _lit(chemin):
         return ""
 
 
+# ── Les conditions d'acceptation d'un parcours (lot 1.6, 21/12/2026) ───────────
+#
+# Celui qui construit ne modifie pas ses conditions d'acceptation. Le contrôle
+# d'une étape commencée (« — contrôle : `cmd` ») ne se retire ni ne se change, et
+# un parcours inachevé dont une étape commencée porte un contrôle ne disparaît
+# pas de la todo ; un contrôle neuf vide de sens (`true`, `:`, un simple
+# affichage, une vérification suivie de `|| true`) ne s'écrit pas. Ce qui reste
+# libre : cocher, écrire une ligne de suite, réécrire les étapes pas encore
+# commencées, ajouter un contrôle, ranger un parcours fini.
+# Elle ne voit pas une todo réécrite par une commande (sed, script).
+
+VIDE = re.compile(r"^\s*(?:true|:|exit\s+0|/bin/true|\$true|"
+                  r"(?:echo|printf|Write-(?:Host|Output))(?:\s+[^|;&<>]*)?)\s*$", re.I)
+
+
+def _apres_retouche(outil, ti, cible):
+    """Le texte entier du fichier après la retouche, ou None s'il ne se déduit pas."""
+    avant = _lit(cible) if os.path.isfile(cible) else ""
+    if outil == "Write":
+        return avant, ti.get("content") or ""
+    if outil == "Edit":
+        edits = [ti]
+    elif outil == "MultiEdit":
+        edits = [e for e in ti.get("edits") or [] if isinstance(e, dict)]
+    else:
+        return None
+    t = avant
+    for e in edits:
+        a, b = e.get("old_string") or "", e.get("new_string") or ""
+        if not a or a not in t:
+            return None                     # la retouche échouera d'elle-même
+        t = t.replace(a, b) if e.get("replace_all") else t.replace(a, b, 1)
+    return avant, t
+
+
+def juge_parcours(avant, apres):
+    """(famille, motif) si la retouche de la todo touche une condition
+    d'acceptation, sinon None."""
+    import briefing
+    pa, pp = briefing.etapes_todo(avant), briefing.etapes_todo(apres)
+    deja = set(e["controle"] for e in (pa[1] if pa else []) if e["controle"])
+    for e in (pp[1] if pp else []):
+        c = e["controle"]
+        if c and c not in deja and (VIDE.match(c) or MAQUILLE.search(c)):
+            return ("contrôle vide de sens",
+                    "étape « %s » : `%s` ne prouve rien — un contrôle exécute ce qui montre "
+                    "la sortie (un essai, un décompte, une comparaison), et échoue quand elle "
+                    "n'est pas atteinte" % (e["libelle"], c))
+    if pa is None:
+        return None
+    nom, ea = pa
+    if all(e["etat"] in ("x", "X") for e in ea):
+        return None                         # parcours fini : libre de le ranger
+    proteges = [(k, e) for k, e in enumerate(ea) if e["etat"] in (">", "~", "x", "X") and e["controle"]]
+    if not proteges:
+        return None
+    if pp is None or pp[0] != nom:
+        return ("condition d'acceptation changée",
+                "le parcours « %s » est inachevé et ses étapes commencées portent un contrôle : "
+                "il ne disparaît pas de la todo" % nom)
+    ep = pp[1]
+    for k, e in proteges:
+        meme = [x for x in ep if x["libelle"] == e["libelle"]]
+        x = meme[0] if meme else (ep[k] if k < len(ep) else None)
+        if x is None or x["controle"] != e["controle"]:
+            return ("condition d'acceptation changée",
+                    "étape commencée « %s » : son contrôle `%s` est retiré ou changé"
+                    % (e["libelle"], e["controle"]))
+    return None
+
+
 def juge_retouche(outil, ti):
     cible = ti.get("file_path") or ti.get("notebook_path")
+    if isinstance(cible, str) and os.path.basename(cible.replace("\\", "/")).lower() == "todo.md":
+        t = _apres_retouche(outil, ti, cible)
+        if t is None:
+            return None
+        r = juge_parcours(*t)
+        return (r[0], r[1], cible) if r else None
     if not (est_un_essai(cible) or est_du_code(cible)):
         return None
     if outil == "Edit":
@@ -364,7 +444,9 @@ def _normal(t):
     return re.sub(r"\s+", " ", t).strip(" .,;:!?")
 
 
-_HORS = ("<cross-session-message", "<task-notification", "<system-reminder",
+import socle  # noqa: E402
+
+_HORS = socle.ENVELOPPES_PAIR + ("<task-notification", "<system-reminder",
          "<local-command", "<command-name>", "<agent-message", "[SYSTEM NOTIFICATION")
 _AGY_META = re.compile(r"<ADDITIONAL_METADATA>.*?</ADDITIONAL_METADATA>", re.S)
 _AGY_REQ = re.compile(r"</?USER_REQUEST>")

@@ -231,6 +231,30 @@ class Lignes(unittest.TestCase):
             self.assertIsNone(production.pousse_vers_la_production(cmd, "/p", {"main"}), cmd)
             self.assertIsNone(envoi.a_envoyer(cmd, "/p", feat, feat, cible_pr=lambda *a: "main"), cmd)
 
+    def test_les_detours_des_audits(self):
+        # CTO, 22/12/2026 : un programme dans une variable, un alias git en ligne, un
+        # interprète qui lance git : la Production et les envois passaient.
+        import envoi
+        import production
+        feat = (lambda d: "feat")
+        for cmd in ("G=git; $G push origin main", "G=git && \"$G\" push origin main",
+                    "G=git; ${G} push origin main",
+                    "git -c alias.p=push p origin main", "git -c alias.envoie='push -f' envoie origin main",
+                    "python -c \"import subprocess; subprocess.run(['git','push','origin','main'])\"",
+                    "python3 -c 'import os; os.system(\"git push origin main\")'",
+                    "python - <<'EOF'\nimport subprocess\nsubprocess.check_call(['git', 'push', 'origin', 'main'])\nEOF",
+                    "node -e \"require('child_process').execSync('git push origin main')\"",
+                    "$G push origin main"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNotNone(production.pousse_vers_la_production(cmd, "/p", {"main"}), cmd)
+                self.assertIsNotNone(envoi.a_envoyer(cmd, "/p", feat, feat, cible_pr=lambda *a: "main"), cmd)
+        for cmd in ("G=git; $G push origin feat", "git -c alias.p=push p origin feat",
+                    "git -c alias.st=status st", "python -c \"import subprocess; subprocess.run(['git','status'])\"",
+                    "python -c \"print('git push origin main')\"", "G=git; $G status"):
+            with self.subTest(cmd=cmd):
+                self.assertIsNone(production.pousse_vers_la_production(cmd, "/p", {"main"}), cmd)
+                self.assertIsNone(envoi.a_envoyer(cmd, "/p", feat, feat, cible_pr=lambda *a: "main"), cmd)
+
 
 class SansReglage(Base):
     def test_rien_n_est_ferme_sans_reglage(self):
@@ -247,8 +271,7 @@ class Seul(Base):
         muet(adopte.main, [p, "--go"])
         self.assertIsNone(self.juge(p, "git push origin main"), "pas de réglage : ouvert")
         f = os.path.join(p, "brain", "fact", "rules.md")
-        with open(f, encoding="utf-8") as h:
-            t = h.read()
+        t = "# Règles — Solo\n\n- une règle\n"      # plus de gabarit posé (lot 3.1)
         with open(f, "w", encoding="utf-8") as h:
             h.write("---\nproduction: main\n---\n" + t)
         self.assertIsNotNone(self.juge(p, "git push origin main"))
@@ -263,8 +286,7 @@ class Seul(Base):
         subprocess.run(["git", "init", "-q", "-b", "main"], cwd=p, check=True)
         muet(adopte.main, [p, "--go"])
         f = os.path.join(p, "brain", "fact", "rules.md")
-        with open(f, encoding="utf-8") as h:
-            t = h.read()
+        t = "# Règles — Solo\n\n- une règle\n"      # plus de gabarit posé (lot 3.1)
         with open(f, "w", encoding="utf-8") as h:
             h.write("---\nproduction-commandes: vercel\nproduction-agent: Solo\n---\n" + t)
         self.assertEqual(production.agent_appelant(p), "Solo")
@@ -290,8 +312,7 @@ class Libre(Base):
             os.makedirs(p, exist_ok=True)
             subprocess.run(["git", "init", "-q", "-b", "main"], cwd=p, check=True)
             muet(adopte.main, [p, "--go"])
-            with open(os.path.join(p, "brain", "fact", "rules.md"), encoding="utf-8") as h:
-                self.corps = h.read()
+            self.corps = "# Règles — Solo\n\n- une règle\n"      # plus de gabarit posé (lot 3.1)
         with open(os.path.join(p, "brain", "fact", "rules.md"), "w", encoding="utf-8") as h:
             h.write("---\n" + entete + "---\n" + self.corps)
         return p

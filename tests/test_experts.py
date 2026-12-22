@@ -1,6 +1,9 @@
 # -*- coding: utf-8 -*-
-"""La garde des faits des experts (B16) — ce que les contrôles de bout en bout ne
-regardent pas de près : la lecture du journal, le verdict du juge, le registre."""
+"""La garde des agents experts (B16) — le registre local, et lui seul.
+
+Le juge des faits a été retiré le 20/12/2026 : sur un poste réel il était passé
+1 014 fois en deux mois sans rendre un seul avis (`B16-muet` à chaque fois). Ces
+essais épinglent ce qui reste, et que plus aucun modèle n'est appelé en fin de tour."""
 import json
 import os
 import shutil
@@ -9,68 +12,24 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "py"))
+ICI = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, ICI)
+import env_windows  # noqa: E402
+
+sys.path.insert(0, os.path.join(ICI, "..", "py"))
 import experts  # noqa: E402
 
-
-def _journal(d, entrees):
-    f = os.path.join(d, "t.jsonl")
-    with open(f, "w", encoding="utf-8") as h:
-        h.write("\n".join(json.dumps(e, ensure_ascii=False) for e in entrees) + "\n")
-    return f
+MAIN = os.path.abspath(os.path.join(ICI, "..", "py", "main.py"))
 
 
-def _u(uuid, contenu, **k):
-    e = {"type": "user", "uuid": uuid, "message": {"role": "user", "content": contenu}}
-    e.update(k)
-    return e
+def _git(d, *a):
+    subprocess.run(["git"] + list(a), cwd=d, check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
 class Essais(unittest.TestCase):
     def setUp(self):
-        self.d = tempfile.mkdtemp()
+        self.d = os.path.realpath(tempfile.mkdtemp(prefix="harnais-experts-"))
         self.addCleanup(shutil.rmtree, self.d, True)
-
-    def test_seuls_les_messages_du_commanditaire_comptent(self):
-        """Résultat d'outil, renvoi de fin de tour, message de pair, notification,
-        commande : rien de tout ça n'est le commanditaire. Le contre-exemple : son vrai
-        message, lui, est rendu."""
-        f = _journal(self.d, [
-            _u("1", "Le capital est de 10 000 euros."),
-            _u("2", [{"type": "tool_result", "content": "x"}]),
-            _u("3", "Stop hook feedback: attente : …"),
-            _u("4", "relance", isMeta=True),
-            _u("5", '<cross-session-message from="x">Le capital est de 1 €.</cross-session-message>'),
-            _u("6", "<task-notification>fini</task-notification>"),
-            _u("7", "/compact"),
-            _u("8", [{"type": "text", "text": "<system-reminder>bruit</system-reminder>La banque est X."}]),
-        ])
-        # Repère introuvable (journal tronqué) : le DERNIER message seulement.
-        self.assertEqual(experts.messages_humain(f, "0"), [("8", "La banque est X.")])
-        tous = experts.messages_humain(f, None)
-        self.assertEqual(tous, [("8", "La banque est X.")])
-        self.assertEqual([u for u, _ in experts.messages_humain(f, "1")], ["8"])
-
-    def test_un_repere_rend_tout_ce_qui_suit_et_rien_d_avant(self):
-        f = _journal(self.d, [_u("a", "Premier fait donné ici."), _u("b", "Deuxième fait donné ici."),
-                              _u("c", "Troisième fait donné ici.")])
-        self.assertEqual([u for u, _ in experts.messages_humain(f, "a")], ["b", "c"])
-        self.assertEqual([u for u, _ in experts.messages_humain(f, "c")], [])
-
-    def test_un_ok_ne_se_juge_pas(self):
-        garde = experts.a_juger([("1", "ok"), ("2", "oui oui"), ("3", "Merci !"),
-                                 ("4", "Le siège a déménagé dans une autre ville.")])
-        self.assertEqual([u for u, _ in garde], ["4"])
-
-    def test_un_juge_bavard_ou_hors_sujet_est_muet(self):
-        """Un verdict illisible n'est PAS « aucun fait » : il rend None. Le
-        contre-exemple : un vrai verdict vide rend une liste vide."""
-        self.assertEqual(experts.lis_verdict('{"faits": []}'), [])
-        bon = experts.lis_verdict('Voici : {"faits":[{"fait":"a","note":"local","identifiant":true}]}')
-        self.assertEqual(bon, [{"fait": "a", "note": "local", "identifiant": True}])
-        for mauvais in ("Aucun fait.", '{"faits": "rien"}', '{"faits":[{"fait":"a","note":"ailleurs"}]}',
-                        '{"faits":[{"note":"local"}]}', ""):
-            self.assertIsNone(experts.lis_verdict(mauvais), mauvais)
 
     def test_le_registre_est_a_cote_des_faits_jamais_dedans(self):
         fact = os.path.join(self.d, "brain", "fact")
@@ -83,64 +42,137 @@ class Essais(unittest.TestCase):
         subprocess.run(["git", "init", "-q"], cwd=self.d, stdout=subprocess.PIPE)
         reg = os.path.join(self.d, "brain", "local", "registre.md")
         os.makedirs(os.path.dirname(reg))
-        open(reg, "w").write("x")
+        with open(reg, "w") as h:
+            h.write("x")
         self.assertFalse(experts.ignore_par_git(reg))
-        open(os.path.join(self.d, ".gitignore"), "w").write("brain/local/\n")
+        with open(os.path.join(self.d, ".gitignore"), "w") as h:
+            h.write("brain/local/\n")
         self.assertTrue(experts.ignore_par_git(reg))
 
-    # ── la garde entière, juge simulé ───────────────────────────────────────
+    # ── la garde ────────────────────────────────────────────────────────────
 
-    def _garde(self, verdict, taille_fiche=100):
+    def _monte(self):
+        _git(self.d, "init", "-q", "-b", "main")
         fact = os.path.join(self.d, "brain", "fact")
-        os.makedirs(fact, exist_ok=True)
-        with open(os.path.join(fact, "stack.md"), "w", encoding="utf-8") as h:
-            h.write("x" * taille_fiche)
-        ed = os.path.join(self.d, "etat")
-        os.makedirs(ed, exist_ok=True)
-        t = _journal(self.d, [_u("m1", "Metabase a été installé par l'équipe sur le Mac.")])
-        os.environ["HARNAIS_FAITS_SIMULE"] = json.dumps({"faits": verdict})
-        self.addCleanup(os.environ.pop, "HARNAIS_FAITS_SIMULE", None)
-        return experts.garde({"transcript_path": t}, fact, ed, "s", lambda p: p)
-
-    def test_un_juge_qui_reformule_ne_renvoie_pas_deux_fois(self):
-        """21/10, chez le CTO : trois renvois pour les mêmes faits, parce que l'état
-        se signait sur les PHRASES du juge, qui changent à chaque appel. Le
-        contre-exemple : le premier passage, lui, refuse."""
-        v = self._garde([{"fait": "Metabase installé par l'équipe", "note": "nulle-part"}])
-        self.assertEqual(v[1], "B16-faits")
-        v = self._garde([{"fait": "L'équipe a installé Metabase sur le Mac", "note": "nulle-part"}])
-        self.assertIsNone(v)
-
-    def test_des_fiches_coupees_ne_font_pas_refuser(self):
-        """Le juge ne lit que MAX_FICHES caractères : au-delà, son « nulle part »
-        ne prouve rien (21/10 : `stack.md` du CTO jamais envoyé). Le témoin : les
-        mêmes fiches sous le plafond font refuser."""
-        nulle = [{"fait": "Metabase installé", "note": "nulle-part"}]
-        v = self._garde(nulle, taille_fiche=experts.MAX_FICHES + 1)
-        self.assertEqual(v[:2], ("", "B16-coupe"))
-        shutil.rmtree(os.path.join(self.d, "etat"))
-        v = self._garde(nulle, taille_fiche=experts.MAX_FICHES)
-        self.assertEqual(v[1], "B16-faits")
-
-    def test_un_identifiant_vu_dans_une_fiche_partagee_refuse_meme_coupe(self):
-        """Ce que le juge a VU dans une fiche partagée reste vrai, même s'il n'a pas
-        tout lu."""
-        v = self._garde([{"fait": "un numéro de compte", "note": "partage", "identifiant": True},
-                         {"fait": "Metabase installé", "note": "nulle-part"}],
-                        taille_fiche=experts.MAX_FICHES + 1)
-        self.assertEqual(v[1], "B16-faits")
-        self.assertIn("numéro de compte", v[0])
-        self.assertNotIn("Metabase", v[0])
-
-    def test_le_briefing_dit_quand_les_fiches_debordent(self):
-        fact = os.path.join(self.d, "fact")
         os.makedirs(fact)
-        with open(os.path.join(fact, "a.md"), "w", encoding="utf-8") as h:
-            h.write("é" * experts.MAX_FICHES)
-        self.assertIsNone(experts.trop_de_fiches(fact))
-        with open(os.path.join(fact, "b.md"), "w", encoding="utf-8") as h:
-            h.write("x")
-        self.assertIn("le juge n'en lit que", experts.trop_de_fiches(fact))
+        reg = experts.registre_local(fact)
+        os.makedirs(os.path.dirname(reg))
+        with open(reg, "w", encoding="utf-8") as h:
+            h.write("- un numéro\n")
+        ed = os.path.join(self.d, "etat")
+        os.makedirs(ed)
+        return fact, reg, ed
+
+    def test_un_registre_que_git_suit_est_refuse_une_fois_par_etat(self):
+        fact, reg, ed = self._monte()
+        v = experts.garde(fact, ed, "s", lambda p: p)
+        self.assertEqual(v[1:], ("B16-local", "1"))
+        self.assertIn("SUIVI par le dépôt", v[0])
+        self.assertIn(reg, v[0])
+        self.assertIsNone(experts.garde(fact, ed, "s", lambda p: p), "le même état ne renvoie qu'une fois")
+        # Une autre session le redit : le défaut est toujours là.
+        self.assertIsNotNone(experts.garde(fact, ed, "t", lambda p: p))
+
+    def test_un_registre_ignore_ou_absent_ne_dit_rien(self):
+        fact, reg, ed = self._monte()
+        with open(os.path.join(self.d, ".gitignore"), "w") as h:
+            h.write("brain/local/\n")
+        self.assertIsNone(experts.garde(fact, ed, "s", lambda p: p))
+        os.remove(reg)
+        os.remove(os.path.join(self.d, ".gitignore"))
+        self.assertIsNone(experts.garde(fact, ed, "s", lambda p: p))
+        self.assertIsNone(experts.garde(None, ed, "s", lambda p: p))
+        self.assertIsNone(experts.garde(os.path.join(self.d, "nulle-part"), ed, "s", lambda p: p))
+
+    def test_il_n_y_a_plus_de_juge(self):
+        for nom in ("juge", "_claude", "invite", "lis_verdict", "rappel", "trop_de_fiches",
+                    "messages_humain", "MODELE"):
+            self.assertFalse(hasattr(experts, nom), nom)
+
+
+class FinDeTourExpert(unittest.TestCase):
+    """DE BOUT EN BOUT, par le lanceur des hooks : un faux `claude` attend dans le
+    PATH et dans la maison, et note chaque appel. Il ne doit jamais sonner."""
+
+    def setUp(self):
+        self.d = os.path.realpath(tempfile.mkdtemp(prefix="harnais-expert-tour-"))
+        self.addCleanup(shutil.rmtree, self.d, True)
+        self.p = os.path.join(self.d, "expert")
+        j = os.path.join
+        for sous in ("fact", "mind"):
+            os.makedirs(j(self.p, "brain", sous))
+        _git(self.p, "init", "-q", "-b", "main")
+        with open(j(self.p, "brain", "fact", "base.md"), "w", encoding="utf-8") as h:
+            h.write("---\ncap: le droit de la société\n---\n\n## Nature\nLe juriste.\n")
+        with open(j(self.p, "brain", "mind", "state.md"), "w", encoding="utf-8") as h:
+            h.write("---\nmaj: %s\nsante: verte\njalon: J\n---\n"
+                    % __import__("datetime").date.today().isoformat())
+        with open(j(self.p, "brain", "mind", "todo.md"), "w", encoding="utf-8") as h:
+            h.write("# À faire\n\n- [ ] !moyen **Relire le pacte**\n      fini quand → relu.\n")
+        _git(self.p, "add", "-A")
+        _git(self.p, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "socle")
+        # Le faux juge, sous les deux formes qu'un poste sait lancer.
+        self.note = j(self.d, "juge.log")
+        self.bin = j(self.d, "maison", ".local", "bin")
+        os.makedirs(self.bin)
+        with open(j(self.bin, "claude"), "w", encoding="utf-8", newline="\n") as h:
+            h.write("#!/bin/sh\necho appel >> '%s'\n" % self.note.replace("\\", "/"))
+        os.chmod(j(self.bin, "claude"), 0o755)
+        with open(j(self.bin, "claude.cmd"), "w", encoding="utf-8") as h:
+            h.write('@echo appel>> "%s"\r\n' % self.note)
+        self.t = j(self.d, "t.jsonl")
+        with open(self.t, "w", encoding="utf-8") as h:
+            for e in ({"type": "user", "uuid": "u1", "message": {"role": "user", "content":
+                       "Le capital de la société est de 10 000 euros, réparti à parts égales."}},
+                      {"type": "assistant", "uuid": "a1", "message": {"role": "assistant", "content":
+                       [{"type": "text", "text": "Compris."}]}}):
+                h.write(json.dumps(e, ensure_ascii=False) + "\n")
+
+    def fin(self, profil, session="s"):
+        maison = os.path.join(self.d, "maison")
+        env = dict(env_windows.essentiel(), HOME=maison, USERPROFILE=maison,
+                   PATH=self.bin + os.pathsep + os.environ.get("PATH", ""),
+                   CLAUDE_PLUGIN_DATA=os.path.join(self.d, "data"), CLAUDE_PROJECT_DIR=self.p,
+                   CLAUDE_CODE_ENTRYPOINT="cli", HARNAIS_RELECTURE_SIMULEE="aucun", PYTHONUTF8="1")
+        if profil:
+            env["HARNAIS_PROFIL"] = profil
+        r = subprocess.run([sys.executable, MAIN, "attente"], cwd=self.p, env=env,
+                           input=json.dumps({"session_id": session, "transcript_path": self.t}).encode(),
+                           stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return r.returncode, r.stderr.decode("utf-8", "replace")
+
+    def journal(self):
+        try:
+            with open(os.path.join(self.d, "data", "attente", "blocages.log"), encoding="utf-8") as h:
+                return h.read()
+        except OSError:
+            return ""
+
+    def test_un_fait_donne_n_appelle_plus_aucun_modele(self):
+        code, err = self.fin("expert")
+        self.assertEqual(code, 0, err)
+        self.assertFalse(os.path.exists(self.note), "un modèle a été appelé en fin de tour")
+        self.assertNotIn("B16", self.journal(), "plus de ligne « juge muet » au journal")
+
+    def test_le_registre_suivi_est_refuse_a_l_expert_et_a_lui_seul(self):
+        reg = os.path.join(self.p, "brain", "local", "registre.md")
+        os.makedirs(os.path.dirname(reg))
+        with open(reg, "w", encoding="utf-8") as h:
+            h.write("- un numéro\n")
+        code, err = self.fin("expert")
+        self.assertEqual(code, 2, err)
+        self.assertIn("SUIVI par le dépôt", err)
+        self.assertIn("B16-local", self.journal())
+        # TÉMOIN : ignoré, il passe.
+        with open(os.path.join(self.p, ".gitignore"), "w") as h:
+            h.write("brain/local/\n")
+        self.assertEqual(self.fin("expert", "t")[0], 0)
+        # TÉMOIN : la garde est celle des experts — un développeur n'est pas renvoyé pour ça.
+        os.remove(os.path.join(self.p, ".gitignore"))
+        code, err = self.fin("", "u")
+        self.assertNotIn("SUIVI par le dépôt", err)
+        self.assertFalse(os.path.exists(self.note))
+
 
 if __name__ == "__main__":
     unittest.main()

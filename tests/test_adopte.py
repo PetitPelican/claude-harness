@@ -52,37 +52,43 @@ class Essais(unittest.TestCase):
         self.assertIn(adopte.PAQUET, t, "le paquet n'est pas activé")
         self.assertIn(adopte.DEPOT, t, "le marché n'est pas déclaré")
 
-    def test_le_workflow_de_depart_est_pose_marque_a_remplir_et_jamais_ecrase(self):
-        """`workflow.md` COMMUN À TOUS (12/10/2026) : posé avec la marque « À REMPLIR »
-        qui fait dire « À RENSEIGNER » au briefing ; en équipe aussi ; et un
-        workflow.md déjà écrit n'est jamais touché."""
-        d = self.bac("wf")
-        lance([d, "--go"])
-        t = self.lis(d, "brain/fact/workflow.md")
-        self.assertIn("À REMPLIR", t)
-        self.assertIn("## Les gestes qu'on ne redécouvre pas", t)
-        e = self.bac("wfeq")
-        lance([e, "--go", "--equipe", "A,B"])
-        self.assertIn("À REMPLIR", self.lis(e, "fact/workflow.md"))
+    def test_une_fiche_nait_avec_son_premier_fait(self):
+        """Lot 3.1 (plan approuvé le 20/12/2026) — remplace « les quatre faits
+        posés à remplir » et « le workflow de départ » (12/10 et 14/10/2026) :
+        39 % des fiches du parc restaient des gabarits qui sonnaient chaque matin.
+        L'adoption ne pose que la base ; une fiche naît avec son premier fait.
+        Une fiche déjà écrite n'est jamais touchée ; une deuxième adoption ne
+        repose rien ; le blanc n'écrit rien."""
+        d = self.bac("base")
+        self.assertEqual(lance([d, "--go"]), 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(d, "brain/fact"))), ["base.md"])
         with open(os.path.join(d, "brain/fact/workflow.md"), "w", encoding="utf-8") as h:
             h.write("MES GESTES\n")
-        lance([d, "--go"])
-        self.assertEqual(self.lis(d, "brain/fact/workflow.md"), "MES GESTES\n")
-        b = self.bac("wfblanc")
+        self.assertEqual(lance([d, "--go"]), 0)
+        self.assertEqual(self.lis(d, "brain/fact/workflow.md"), "MES GESTES\n", "écrasé")
+        self.assertEqual(sorted(os.listdir(os.path.join(d, "brain/fact"))), ["base.md", "workflow.md"],
+                         "une deuxième adoption a reposé des gabarits")
+        b = self.bac("blanc")
         lance([b])
-        self.assertFalse(os.path.exists(os.path.join(b, "brain/fact/workflow.md")), "le blanc a écrit")
+        self.assertFalse(os.path.exists(os.path.join(b, "brain/fact")), "le blanc a écrit")
 
-    def test_les_quatre_faits_sont_poses_a_remplir(self):
-        """0.17.0 — la vue d'équipe disait « adopte le pose » pour stack,
-        architecture et rules ; adopte ne les posait pas (14/10/2026 :
-        1 fait sur 4). Le compte qu'elle lit doit être plein après adoption."""
-        import briefing
-        d = self.bac("quatre")
-        lance([d, "--go"])
-        for f in ["stack.md", "architecture.md", "rules.md"]:
-            p = os.path.join(d, "brain/fact", f)
-            self.assertTrue(os.path.isfile(p), "%s manque" % f)
-            self.assertTrue(briefing.a_renseigner(p), "%s n'est pas lu « À RENSEIGNER »" % f)
+    def test_en_equipe_les_regles_ne_naissent_qu_avec_la_production(self):
+        """Lot 3.1, en équipe : la base et les rôles. Sans OPS, pas de règles
+        (rien à y dire encore) ; avec un OPS, `rules.md` naît avec un VRAI fait —
+        la Production fermée et son en-tête —, jamais un gabarit."""
+        import faits
+        e = self.bac("eq")
+        self.assertEqual(lance([e, "--go", "--equipe", "A,B"]), 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(e, "fact"))), ["base.md", "roles.md"])
+        o = self.bac("eqops")
+        self.assertEqual(lance([o, "--go", "--equipe", "OPS,PO", "--modeles", "ops,po"]), 0)
+        self.assertEqual(sorted(os.listdir(os.path.join(o, "fact"))), ["base.md", "roles.md", "rules.md"])
+        r = self.lis(o, "fact/rules.md")
+        self.assertIn("production-agent: OPS", r)
+        self.assertIn("seul OPS y pousse", r)
+        self.assertNotIn("À REMPLIR", r)
+        self.assertFalse(faits.jamais_remplie(os.path.join(o, "fact/rules.md")),
+                         "la fiche des règles serait retirée par `harnais faits vides`")
 
     def test_en_equipe_aucun_reglage_a_la_racine(self):
         """0.17.0 — en équipe, la racine ne porte pas de réglages : Claude Code ne lit

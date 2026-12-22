@@ -26,10 +26,28 @@ déclaration est juste, le code est vieux, et le silence est le même.**
 
 Il ne modifie rien. On peut le lancer n'importe quand.
 """
-import hashlib, json, pathlib, re, subprocess, sys
+import hashlib, json, os, pathlib, re, subprocess, sys
 
 HOME = pathlib.Path.home()
-ATELIER = HOME / "Agentic"
+
+
+def atelier():
+    """L'ATELIER JUGÉ — la même source que le paquet, pas une adresse d'un poste.
+
+    `harnais equipe-vue` prend `--racine`, et à défaut `~/Agentic`, la maison
+    lue dans HOME puis USERPROFILE (`py/atelier.py`, `developpe`). Ce contrôle
+    portait `~/Agentic` en dur : sur un poste dont l'atelier vit ailleurs, il
+    tombait sur un dossier absent (mesuré le 20/12/2026). Un contrôle ne prend
+    pas d'option : la racine explicite passe donc par `HARNAIS_ATELIER`, et le
+    défaut reste celui du paquet."""
+    brut = os.environ.get("HARNAIS_ATELIER")
+    if brut:
+        return pathlib.Path(brut)
+    maison = os.environ.get("HOME") or os.environ.get("USERPROFILE") or str(HOME)
+    return pathlib.Path(maison) / "Agentic"
+
+
+ATELIER = atelier()
 DEPOT = pathlib.Path(__file__).resolve().parent.parent
 
 G, J, R, D, B, X = "\033[32m", "\033[33m", "\033[31m", "\033[2m", "\033[1m", "\033[0m"
@@ -92,8 +110,14 @@ def canal(cmd):
 
 
 def resous(brut, base):
-    """Le chemin réel d'un appel `${CLAUDE_PROJECT_DIR:-.}/...`."""
-    rel = brut.split("}", 1)[-1].lstrip("/")
+    """Le chemin réel d'un appel `${CLAUDE_PROJECT_DIR:-.}/...`.
+
+    LES DEUX ÉCRITURES DE LA VARIABLE, avec et sans accolades. Seule la première
+    était lue : `$CLAUDE_PROJECT_DIR/.claude/hooks/x.py`, sans `}`, gardait la
+    variable dans le chemin, et un garde présent était déclaré « n'existe
+    pas » — cinq faux écarts sur un atelier réel le 20/12/2026."""
+    m = re.match(r"\$(?:\{CLAUDE_PROJECT_DIR[^}]*\}|CLAUDE_PROJECT_DIR\b)(.*)", brut)
+    rel = (m.group(1) if m else brut.split("}", 1)[-1]).lstrip("/")
     return (base / rel).resolve()
 
 
@@ -214,8 +238,11 @@ def main():
         print("  %s⚠ la référence %s est introuvable — rien n'a été jugé%s"
               % (R, REFERENCE, X))
         return 2
-    import subprocess
-    v = subprocess.run([str(REFERENCE), "version"], capture_output=True, text=True)
+    # `bin/harnais` est un script sh : Windows ne sait pas le lancer seul
+    # (WinError 193, mesuré le 20/12/2026). On passe par `sh`, comme le lanceur
+    # du banc ; ailleurs, le script se lance lui-même.
+    appel = ["sh", str(REFERENCE)] if os.name == "nt" else [str(REFERENCE)]
+    v = subprocess.run(appel + ["version"], capture_output=True, text=True)
     if v.returncode != 0 or not v.stdout.strip():
         print("  %s⚠ la référence ne répond pas à `version` — rien n'a été jugé%s"
               % (R, X))
@@ -240,6 +267,13 @@ def main():
         return 2
     print("  %sles deux listes du harnais s'accordent — %d noms confrontés%s"
           % (D, len(rust), X))
+
+    # UN ATELIER ABSENT N'EST NI BON NI MAUVAIS : rien n'a été jugé, et le banc
+    # doit le lire comme tel (code 77), pas comme un écart ni comme un « ✓ ».
+    if not ATELIER.is_dir():
+        print("PAS MESURÉ : aucun atelier à %s sur ce poste — le désigner par "
+              "HARNAIS_ATELIER" % ATELIER)
+        return 77
 
     fichiers = reglages()
     # UN CONTRÔLE QUI N'EXAMINE RIEN N'EST PAS UN CONTRÔLE QUI PASSE.

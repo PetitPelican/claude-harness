@@ -155,7 +155,7 @@ flowchart TD
     EX --> J[journal]
     EX --> U1[compteur d'usage]
     W -->|va lire un fichier| U2[compteur d'usage]
-    W --> F([Fin de tour]) --> AT[attente : 17 gardes]
+    W --> F([Fin de tour]) --> AT[attente : 20 gardes]
     AT -->|tout va bien| H([La main revient à l'humain])
     AT -->|il manque quelque chose| W
 ```
@@ -167,9 +167,9 @@ flowchart TD
 | avant une commande shell | `garde-commande` | peut **refuser** la commande (mémoire, Production, coffre, consignes) ou demander le clic de l'humain (envoi) |
 | après une commande shell | `journal` | note ce qui a été enregistré |
 | après une commande shell | `compteur d'usage` | note qu'une note de mémoire a été lue |
-| après une lecture de fichier | `compteur d'usage` | idem, par l'autre porte |
+| après une lecture de fichier | `compteur d'usage` | idem, par l'autre porte ; et une fiche de faits périmée ouverte se dit, une fois par session |
 | refus du mode auto | `refus-auto` | note le refus ; la fin de tour le rappelle (voir B17) |
-| fin de tour | `attente` | les dix-sept gardes |
+| fin de tour | `attente` | les vingt gardes |
 
 **Une seule garde par commande shell (0.19.22).** Jusqu'à 0.19.21, chaque commande
 Bash lançait cinq hooks — `mind-guard`, `production`, `coffre`, `consignes`, `envoi` —,
@@ -203,9 +203,9 @@ garde **rend la main impossible** tant que le défaut est là.
 
 ---
 
-## 5. Les dix-sept gardes de fin de tour
+## 5. Les vingt gardes de fin de tour
 
-C'est le cœur. Au moment où l'agent s'apprête à rendre la main, seize questions
+C'est le cœur. Au moment où l'agent s'apprête à rendre la main, dix-sept questions
 sont posées à l'état du projet. Chacune peut le renvoyer travailler. (Les numéros
 sautent : B2 et B3 ont été retirées avec les Rappels, B4 n'en garde que la moitié
 `!cible`.)
@@ -225,10 +225,13 @@ sautent : B2 et B3 ont été retirées avec les Rappels, B4 n'en garde que la mo
 | **B13** | une question **nouvelle** pour l'humain est rangée dans la liste sans être posée dans le message de fin de tour |
 | **B14** | sur un projet réglé sur Notion (`HARNAIS_CANAL=notion`) : une question pour l'humain sans le lien de sa ligne dans la base Décisions |
 | **B15** | sur une mémoire partagée (`HARNAIS_SYNCHRO=git`) : le travail de l'autre poste n'a pas pu être intégré — le même passage modifié des deux côtés. Rien n'est écrasé ni envoyé ; l'agent le pose à son humain |
-| **B16** | sur un agent **expert** (`HARNAIS_PROFIL=expert`) : un fait que l'humain vient de donner n'est noté dans aucune fiche, ou un fait qui identifie quelqu'un est rangé dans une fiche partagée. C'est un juge qui le décide, pas des mots-clés (§6 bis) |
+| **B16** | sur un agent **expert** (`HARNAIS_PROFIL=expert`) : son **registre local** — ce qui identifie quelqu'un — est suivi par le dépôt, donc partirait avec lui. C'est git qui le dit, aucun modèle n'est appelé (§6 bis) |
 | **B17** | le message final demande à l'humain de **taper une commande** (une ligne ou un bloc qui commence par `!`) — il n'a pas de terminal, il travaille depuis l'app à distance ; ou le mode auto a refusé un geste pendant le tour et le message ne demande pas de passer au **mode edit**. Une seule fois, sans boucle |
 | **B18** | le message final **annonce** une décision attendue de l'humain (« ta réponse est attendue », « attend ta validation », « points à lui poser ») sans la poser — ni aux boutons de l'app, ni en clair avec ses voies numérotées. Une seule fois, sans boucle |
 | **B19** | le message final **pose une question en clair** (une question suivie de ses voies numérotées, ou « 1 oui / 2 non » sur sa ligne) sans l'avoir posée aux boutons de l'app (AskUserQuestion) dans le tour — en session interactive seulement : relancée sans personne (`sdk-cli`) ou d'origine inconnue, le clair reste permis. Une seule fois, sans boucle |
+| **B20** | du code a bougé (modifié, ou commité pendant la session) alors que la todo n'a **pas d'étape de parcours en cours** — pas de parcours, ou un parcours fini. Le message dit comment écrire le chantier ; une fois par session (§11 ter, le parcours) |
+| **B21** | des **faits proposés** par cet agent attendent, le chantier est clos (pas d'étape ouverte) et c'est l'humain qui a ouvert le tour, jamais un pair : une question groupée aux boutons, quatre faits au plus — garder, corriger, rejeter —, puis `harnais faits tranche`. Une fois par session et par lot de faits (§6 bis, les faits proposés) |
+| **B22** | le **chantier se clôt** — toutes ses étapes cochées, ou sa section rangée ou remplacée — alors que l'**état** n'a pas bougé depuis le dernier tour où il était ouvert : « on ne ferme pas un chantier sans le dire ». Au-delà de 40 lignes, le message montre `harnais etat range`. Une fois par session, tant que l'état n'a pas bougé ; un chantier déjà clos au premier passage est amnistié (§6 ter, l'état court) |
 
 ### La garde B7, pour comprendre l'esprit
 
@@ -261,7 +264,7 @@ vraie. D'où quatre maisons, **et chacune déclare ce qui appartient au voisin**
 
 | dossier | nature | plafond |
 |---|---|---|
-| `brain/fact/` | les faits du projet, vrais pour tous ses agents | 4 fichiers, plus `workflow.md` (commun à tous) et `roles.md` en équipe ; un expert : un socle et des fiches libres (§6 bis) |
+| `brain/fact/` | les faits du projet, vrais pour tous ses agents | la base à la naissance ; puis `stack`, `rules`, `architecture`, `workflow` (et `roles` en équipe), chacune née avec son premier fait ; un expert : un socle et des fiches libres (§6 bis) |
 | `brain/mind/` | l'état d'**un** agent : où il en est, ce qui l'attend | 2 fichiers |
 | `docs/` | les traces datées : décisions, journaux | aucun |
 | mémoire auto | les **leçons de méthode**, valables hors de ce projet | aucun |
@@ -331,16 +334,58 @@ tient le dossier d'un **métier**, et ce dossier n'a pas la forme d'un projet.
 | **écrire les faits** | à la demande de l'humain : ` # fact-ok` au commit ; un nom nouveau demande ` # fact-neuf` | c'est son travail : la garde de commit et la garde B6 sont levées, et le plafond des noms aussi |
 | **fin de tour** | toutes les gardes sauf B16 | toutes, B16 comprise — sauf B6, levée |
 
-**`workflow.md` est le cinquième fichier des faits, pour tous.** Il est né dans un projet
-le 12/10/2026 et le commanditaire l'a voulu partout. Le briefing l'annonce
-**ABSENT** quand il manque — c'est ce qui pousse à l'écrire — et la garde de
-commit l'accepte sans ` # fact-neuf`. La commande d'adoption en pose un **de
-départ**, marqué « À REMPLIR », jamais par-dessus un fichier existant.
+**`workflow.md` est le cinquième fichier des faits, pour tous** (12/10/2026) : la
+garde de commit l'accepte sans ` # fact-neuf`.
 
-**Trois états, pour tous les fichiers de faits.** *ABSENT* : il n'existe pas.
-*À RENSEIGNER* : il existe mais il est vide, ou son gabarit porte encore la marque
-« À REMPLIR » — à remplir, puis à tenir à jour comme les autres (décision du 12/10/2026 :
-« s'il est vide, il est à renseigner »). Sinon, ses titres.
+**Une fiche naît avec son premier fait (lot 3.1, plan approuvé le 20/12/2026).**
+L'adoption ne pose plus que la base ; en équipe, les rôles, et les règles
+seulement quand un OPS ferme la Production — un vrai fait, pas un gabarit. Les
+fiches posées en gabarit « À REMPLIR » (39 % du parc) ne disaient rien et
+sonnaient « À RENSEIGNER » chaque matin, sans rien faire écrire. Le briefing
+liste désormais la base, et chaque autre fiche dès qu'elle porte un fait ; une
+fiche absente, vide ou faite des seules lignes d'un gabarit d'adoption n'a pas de
+ligne. Une fiche à moitié remplie (un fait, une marque restée) est listée.
+
+`harnais faits vides` relève les fiches jamais remplies du parc, à blanc ;
+`--go --agents-arretes --projet P` les retire d'un seul projet. Un seul fait
+écrit garde la fiche ; la base et une fiche à en-tête restent toujours.
+
+**Les faits proposés (lot 3.2).** Un fait ne s'écrit plus au fil du travail : l'agent
+le **propose** — `harnais faits propose --fiche stack.md --niveau mesuré --source
+"<d'où il vient>" "<le fait>"` — et rien n'entre dans la fiche. À la clôture du
+chantier, dans un tour ouvert par l'humain, la garde **B21** exige UNE question
+groupée aux boutons, quatre faits au plus : garder, corriger, rejeter. L'agent
+rapporte la réponse, citée telle quelle : `harnais faits tranche "<sa réponse>"
+1=garder 2=rejeter 3=corriger:<texte>`. La citation est retrouvée dans la
+transcription (un pair ou un sous-agent ne tranche pas) ; le paquet écrit alors
+chaque fait gardé en section datée et sourcée — `> **mesuré** · JJ/MM/AAAA —
+source : … ; validé par l'humain.`, la forme que la péremption lit — et une
+fiche absente naît là, avec ce premier fait. Un fait rejeté n'est jamais
+reproposé, par aucun agent du projet ; les numéros ne sont jamais réutilisés.
+Le briefing dit combien attendent (`harnais faits candidats` les liste), la
+mesure les compte. Le magasin vit dans `~/.claude/faits/`, un fichier par
+dossier de faits, avec le journal des décisions et des mots de l'humain.
+
+**L'état court (lot 3.5).** L'état dit où en est le projet, il est lu à chaque
+message : il tient en **40 lignes**. Dans cette version le plafond est en
+observation — la mesure le dit (« plafond 40 dépassé »), aucun commit n'est
+refusé. `harnais etat range` montre les dernières sections qui partiraient, et
+`--go` les archive, datées, dans `docs/etat-archive.md` : rien n'est effacé, et
+une première section trop longue ne se coupe pas au milieu, elle se résume à la
+main. L'état se met à jour **à la clôture d'un chantier** : la garde **B22**
+renvoie quand un parcours se ferme sans que l'état ait bougé. Le briefing ne
+dit plus « TIÈDE » ni « PÉRIMÉ » à chaque message — « maj il y a N j », sans
+alarme ; un en-tête illisible, lui, reste dit.
+
+**Les décisions archivées par année (lot 3.6).** `docs/decisions.md` ne fait
+que grandir. `harnais decisions range` sépare les décisions actives de
+l'archive : une entrée dont le titre est daté sans ambiguïté (`## AAAA-MM-JJ —`
+ou `## JJ/MM/AAAA —`) et qui a plus de 90 jours part, telle quelle, dans
+`docs/decisions-archive-<année>.md` ; une ligne d'index reste, sous « Décisions
+archivées (index) ». Une date sans année, impossible ou absente reste. À blanc
+par défaut, `--go` pour écrire ; avant d'écrire, le paquet vérifie que chaque
+ligne se retrouve une fois, sinon il n'écrit rien. La mesure dit combien
+attendent l'archive.
 
 **Une ligne par fait, avec sa date et sa source** : dit (l'humain l'a dit), lu
 (dans un document), supposé. Le niveau « lu » est nouveau.
@@ -349,43 +394,40 @@ départ**, marqué « À REMPLIR », jamais par-dessus un fichier existant.
 civil, montants payés — ne va jamais dans une fiche partagée : le dépôt part
 chez l'autre personne et sur GitHub. Il va dans `brain/local/registre.md`, à
 côté des faits et **ignoré par git**. Un registre que git suit n'est pas local :
-la garde le refuse, sans même appeler de juge.
+la garde B16 le refuse en fin de tour.
 
 **Le briefing d'un expert** dit « profil : expert », liste **toutes** ses
 fiches avec leurs titres, et son registre — le nombre de lignes seulement, pas
 le contenu.
 
-### B16 — pourquoi un juge et pas des mots-clés
+### B16 — le juge des faits, retiré le 20/12/2026
 
 Chez un agent juriste, la règle « un fait donné se note » n'était qu'écrite : associés,
 capital, banque, TVA sont restés **quatre jours** dans la seule conversation.
 Une règle qu'aucun mécanisme ne porte se lit comme tenue.
 
-Mesuré le 12/10/2026 sur les 86 messages de l'humain à un agent juriste : un détecteur à
-chiffres, dates et noms propres en signale 47 — plus d'un sur deux — et en rate.
-Une garde qui renvoie au travail un tour sur deux sans raison apprend à se faire
-ignorer. D'où un juge :
+Du 12/10 au 20/12/2026, un **juge** — un modèle, appelé en fin de tour — lisait
+les messages de l'humain et les fiches, et faisait refuser la fin de tour quand
+un fait donné n'était noté nulle part. Il a été retiré, sur une mesure :
 
-1. **Quand** : en fin de tour, si l'humain a écrit quelque chose de **neuf** depuis
-   le dernier passage. Ni un « ok », ni un message de pair, ni un résultat d'outil.
-2. **Qui** : un juge Sonnet, **sans aucun outil**, lancé hors du dossier de
-   l'agent (`HARNAIS_JUGE` posé pour que ses propres hooks se taisent). Il lit
-   les messages de l'humain et les fiches, et rend la liste des faits donnés — pour
-   chacun : noté dans une fiche, dans le registre local, ou **nulle part** ; et
-   s'il identifie quelqu'un.
-3. **Le refus** : un fait donné n'est noté nulle part, ou un fait qui identifie
-   quelqu'un est dans une fiche partagée. Une fois par état : au passage suivant
-   le juge **relit**, ce qui prouve que l'agent a vraiment noté.
-4. **Un juge muet ne bloque pas** — un garde qui empêche de travailler parce que
-   son instrument est en panne se fait retirer. Mais le silence s'écrit : la
-   panne entre au journal des blocages (`B16-muet`), et après trois tours sans
-   réponse le briefing le redit : *ce que l'humain a donné n'a pas été vérifié*.
+- **sur un poste réel, 1 014 passages en deux mois, 1 014 « juge muet », aucun
+  avis rendu, aucun renvoi.** Le programme du modèle n'était pas joignable
+  depuis le hook, et seul le journal des blocages le disait. La garde se
+  croyait active ;
+- un modèle appelé dans une fin de tour que l'hôte coupe à 40 s dépend du
+  réseau, d'un délai et d'une réponse à relire : ce n'est pas une porte ;
+- des mots-clés ne font pas mieux. Mesuré le 12/10/2026 sur les 86 messages de
+  l'humain à un agent juriste : un détecteur à chiffres, dates et noms propres
+  en signale 47 — plus d'un sur deux — et en rate.
 
-**Prouvé** : `controles/faits-experts.sh` joue la plomberie avec un faux juge
-(douze garanties, plus un témoin : la 0.12.8 Rust, qui laisse partir le fait
-oublié, donc le scénario voit). Sur le vrai modèle, quatre scénarios jugés
-justes, environ 6,7 s par appel (relevé du 12/10/2026, à refaire si le juge ou
-ses fiches changent).
+**Ce qui reste de B16** : le registre local, vérifié par `git check-ignore`,
+une fois par état. La règle « un fait donné se note le tour même » reste dite
+au briefing de l'expert, qui ne promet plus qu'une machine relit ses fiches.
+
+**Prouvé** : `controles/faits-experts.sh` — huit garanties de bout en bout par
+le lanceur, dont celle-ci : un faux `claude` attend dans le PATH et dans la
+maison, et ne doit jamais être appelé. Joué contre le code d'avant le retrait,
+le contrôle le prend en défaut (trois garanties tombent) : il voit.
 
 ---
 
@@ -497,10 +539,22 @@ faits, le carnet d'équipe des expériences —, une note ne la déclare
 supposition est une croyance d'office**. Elle multiplie des DURÉES, partout où
 quelque chose vieillit : l'endormissement d'une note, l'oubli d'une entrée de
 carnet (45 j pour une expérience, 15 pour une supposition), et la péremption
-d'un fait — la loi des quatre semaines, que le briefing applique désormais :
-une section qui porte sa ligne d'établissement vieillit depuis ce jour-là, un
-fichier sans elle depuis son dernier enregistrement. Toutes ces valeurs vivent
-dans une seule table du programme.
+d'un fait — la loi des quatre semaines : une section qui porte sa ligne
+d'établissement vieillit depuis ce jour-là, un fichier sans elle depuis son
+dernier enregistrement. Toutes ces valeurs vivent dans une seule table du
+programme. **Depuis le lot 3.3, la péremption se dit à la lecture** : quand
+l'agent ouvre une fiche de faits périmée, le compteur d'usage joint à la
+lecture « ce que tu viens d'ouvrir date — stack.md (40 j sans révision) …
+revérifie avant de t'appuyer dessus », une fois par session et par fiche. Le
+briefing ne dit plus « présumé faux » à chaque message : l'alarme se répétait
+sans effet. **Et la lecture se compte (lot 3.4)** : chaque ouverture d'une fiche
+de faits est notée, par fiche et par agent, à côté du magasin des faits
+proposés (`~/.claude/faits/`). `harnais faits froides` liste les fiches jamais
+ouvertes en 60 jours de compte — la base n'en est jamais — et les PROPOSE au
+retrait ou à la fusion : la décision reste à l'humain, le paquet ne retire
+rien. Avant 60 jours de compte, rien n'est froid : l'absence de mesure n'est
+pas une absence de lecture. La mesure (`harnais mesure`) donne, par agent, ses
+ouvertures et le nombre de fiches froides.
 
 **Qui fait quoi.** Les pièces ① et ② tournent dans les hooks, à chaque tour. La
 pièce ③ est `harnais curateur`, qu'on lance : il calcule ces seuils note par
@@ -589,6 +643,45 @@ Une commande convertit l'un en l'autre (`harnais equipe`, ou `/agentic-agents`).
 crée les autres, pose les frontières, **amorce le carnet d'équipe** — et rien de
 plus : elle **ne découpe pas** le fichier de rôle, parce que le nom d'un rôle
 façonne le comportement de l'agent qui le porte. Ça ne se génère pas.
+
+**Le carnet se juge sur chiffres (lot 4.2).** `harnais mesure` donne, par agent
+d'équipe, les annonces qui lui sont adressées par un autre (`↗ <lui> :` ou
+`tous`), celles que son briefing lui a servies, et celles qu'il a acquittées
+(`↩ <empreinte>` dans son propre fichier). Après deux semaines : gardé si plus
+de la moitié sont acquittées, retiré sinon.
+
+**Le dossier partagé a son index (lot 4.3).** En fin de tour, si un fichier du
+dossier partagé est plus récent que `INDEX.md`, le paquet le réécrit : chaque
+fichier, son titre (le premier `# ` d'un markdown, dans ses vingt premières
+lignes), sa date de modification, le plus récent d'abord, 500 au plus. Les
+pages du carnet y tiennent en une ligne ; `.etat/`, les fichiers cachés,
+`LISEZMOI.md` et l'index lui-même n'y sont pas. Un texte inchangé n'est pas
+réécrit. Jamais de renvoi : l'index est tenu par le paquet, pas par l'agent.
+Il n'est pas versionné : exclu de git dans chaque copie, il est régénéré par
+chaque poste. Commité, il faisait échouer la fusion de deux postes qui
+partagent la mémoire (le banc, « mémoire partagée à deux »).
+
+**Le briefing ne redit plus d'alarme sans effet (lot 5).** Une alarme mène à
+une garde ou disparaît. « parcours: aucun » et « todo en retard » ne sonnent plus
+au briefing : B20 exige l'étape quand du travail sort sans étape en cours, et B1
+compte aussi les commits du tour plus récents que la todo de plus d'une
+demi-heure, qui ne la portent pas — une fois par état. L'âge en jours (« maj il
+y a 3 j », « non revue depuis 8 j ») sort de la comparaison : une ligne qui ne
+change que d'âge ne repart plus chaque matin. Chaque ligne que l'écart redit est
+comptée dans `.claude/.briefing.json` (100 au plus) ; `harnais mesure` donne,
+par agent, celles redites plus de trois fois.
+
+**La demande d'origine voyage jusqu'au verdict (lot 4.4).** À chaque message que
+l'humain tape, le briefing note ses mots dans un registre par projet — un seul
+pour toute l'équipe —, rangé dans les données du paquet, jamais dans un dépôt
+(500 entrées, 4 000 caractères chacune). Un message de pair, une notification,
+une commande « / » seule n'y entrent pas. `harnais demandes [--cherche MOTS]
+[--jours N] [--json]` les rend, le plus récent d'abord. Quand une étape « Demande
+d'origine » ou « Verdict » d'un parcours de contre-expertise se coche, la fin de
+tour cherche les citations de sa ligne (« … », “…”, douze caractères au moins)
+dans ce registre, sans casse ni ponctuation : citée, introuvable, sans citation,
+ou registre vide. Observation seulement, comme les preuves : `harnais mesure`
+en tire la part citée ; rien ne renvoie.
 
 **Trois faits qui coûtent cher si on les ignore**, mesurés :
 
@@ -803,6 +896,167 @@ diagnostic, et sa règle : chaque ligne dit ce qui a été **cherché**, ce qui 
 Corollaire pratique : **pour vérifier une installation, il faut un projet qui a
 de la matière.** Sur un dossier vide, tout sort en 0 sans écrire une ligne, et
 la mesure ne mesure rien.
+
+### Le battement : chaque crochet dit qu'il a tourné (21/12/2026)
+
+Le silence d'une garde qui ne tourne plus est le même que celui d'une garde qui
+laisse passer. Chaque crochet du paquet laisse donc son **battement**, un petit
+fichier par agent et par crochet, dans `battement/` du dossier d'état : quand il
+a tourné, combien de temps, son code de sortie, ses refus des sept derniers
+jours garde par garde, et l'erreur avec son lieu s'il a planté. Une fin de tour de plus de
+30 s est comptée : elle frôle les 40 s au-delà desquelles Claude Code la tue
+sans un mot.
+
+Un passage ordinaire n'est réécrit qu'une fois par minute ; un refus, une
+erreur ou une lenteur, toujours. Le battement ne fait jamais tomber le crochet
+qu'il observe : une écriture manquée se voit d'elle-même, par un battement
+absent ou vieux. Pour un crochet appelé à chaque lecture de fichier, son coût
+mesuré tient dans le bruit (moins d'une milliseconde, aucun import lourd).
+
+### L'essai sur leurre, et la mesure du parc
+
+Le battement dit qu'une garde tourne, pas qu'elle refuse ce qu'elle doit
+refuser. `harnais leurre` prend un paquet — celui qui tourne, ou une version
+installée (`--paquet`) —, lit ses déclarations de crochets, et joue chaque
+garde par la commande déclarée, dans un bac jetable : un cas piégé doit être
+refusé (pour la bonne raison), le cas légitime voisin doit passer. Une garde
+muette, qui plante, qui n'est plus déclarée ou qui refuse tout est signalée au
+premier essai. Ce qui ne peut pas s'essayer sans réseau se dit « pas mesuré ».
+
+`harnais mesure` rend en une commande, agent par agent, ce qui dit si le
+harnais tient chez lui : versions déclarée, inscrite et servie, battement de
+chaque crochet, renvois des sept derniers jours garde par garde, erreurs, fins
+de tour lentes, taille de la mémoire, savoir-faire, étape du parcours, part des
+étapes closes avec une preuve machine, et l'essai sur leurre de la version qu'il
+sert. `--json` pour un tableau de bord.
+
+### Le parcours tenu par le paquet (21/12/2026)
+
+Une étape de la todo se cochait sur parole : « — sortie : » était du texte que
+rien n'exécutait. Le parcours est désormais tenu à quatre endroits.
+
+- **À chaque message**, le briefing redit l'étape en cours en une ligne — pas
+  seulement quand elle change : sur une longue tâche, c'est elle qui garde le
+  but devant l'agent.
+- **Une étape porte son contrôle** : « — contrôle : `commande` », ou « — contrôle :
+  aucun (raison) » pour un jugement ou un accord humain, compté à part ; et son
+  savoir-faire, « — savoir-faire : nom ». `harnais parcours controle` joue la
+  commande dans le dossier de l'agent et écrit la **preuve** : l'étape, la
+  commande, l'heure, et l'**empreinte du code** (têtes, écarts et fichiers non
+  suivis du dépôt et des copies `code*/`, mémoire exclue). Deux échecs d'affilée :
+  la commande demande de poser la question aux boutons.
+- **En fin de tour**, une étape qui vient d'être cochée est notée : preuve, preuve
+  périmée (le code a bougé depuis), sans preuve, jugement, sans contrôle. C'est
+  une **observation**, sans renvoi, le temps de mesurer les fausses alertes ; ce
+  qui était coché avant la garde est amnistié. **B20** renvoie une fois par session
+  le travail fait sans étape en cours.
+- **La garde des contournements** protège les conditions d'acceptation : le
+  contrôle d'une étape commencée ne se retire ni ne se change, un parcours
+  inachevé ne disparaît pas de la todo, un contrôle neuf vide de sens (`true`, un
+  simple `echo`, `… || true`) est refusé.
+
+La todo se range : `harnais parcours range` tient chaque section « Parcours »,
+`todo-fait.md` se commite, et une tâche neuve de plus de 1 000 caractères est
+refusée au commit. Quatre parcours de métier sont livrés : `powerbi-pilote`,
+`flux-donnees`, `fonctionnalite`, `contre-expertise`.
+
+Le suivi d'un agent se lit par `harnais parcours etat [DOSSIER] [--json]` (22/12/2026) :
+chaque section « Parcours » de sa todo (étapes, celle en cours, la suivante, faites sur
+total), ses tâches ouvertes adressées à quelqu'un, son dernier commit et ses dernières
+décisions. Lecture seule, sans modèle : HUD l'affiche au lieu de relire la todo lui-même.
+Aucune durée restante n'est estimée.
+
+### Les savoir-faire : inutile ou oublié ? (21/12/2026)
+
+Un savoir-faire jamais appelé peut ne servir à rien, ou être oublié. On ne
+l'élague que dans le premier cas. `harnais savoir-faire` le mesure, agent par
+agent, dans ses transcriptions (60 jours par défaut, `--jours N`) :
+
+- **ouvert** : un appel de l'agent (l'outil `Skill`) ou une lecture directe de sa
+  notice ; les commandes tapées par l'humain sont comptées à part, ce ne sont pas
+  des réflexes ;
+- **occasions** : une étape commencée ou faite qui nomme le savoir-faire (todo,
+  et sections de `todo-fait.md` sorties dans la fenêtre) ; une demande de
+  l'humain qui reprend la moitié au moins des mots d'une ligne de la table de
+  métier de sa fiche (deux au minimum ; les formes d'un même mot sont
+  rapprochées). Les signes dans les gestes ne sont pas encore déclarés : « pas
+  mesuré » ;
+- **réflexe** : la part des occasions servies — ouvert dans le même tour pour une
+  demande, dans la fenêtre pour une étape ;
+- **classe** : *utilisé*, *oublié* (des occasions, jamais ouvert), *sans
+  occasion*. Seul le dernier s'élague.
+
+L'horizon réellement lu est rendu : une fenêtre de 60 jours sur 12 jours de
+transcriptions n'en dit que 12. Un agent sans table de métier ne compte pas ses
+demandes, et c'est dit. La fiche se trouve par le `CLAUDE.md` de l'agent, puis
+par son `CLAUDE.local.md` : certains agents y citent leur fiche, les imports du
+`CLAUDE.md` ne s'y chargeant pas.
+
+`harnais savoir-faire elague` propose, à blanc, ce qui sort — les « sans
+occasion » sur un horizon lu d'au moins 90 % de la fenêtre, les doublons (même
+cible, ou un savoir-faire que le paquet sert déjà), les liens cassés — et ce qui
+se répare : un lien cassé ou absent que le profil nomme, une copie locale
+remplacée par le lien de la bibliothèque. Au-delà de huit gardés, la liste est
+rendue à l'humain. `--go --agents-arretes` joue les gestes d'un seul agent, sans
+rien effacer : chaque retrait est noté dans `.claude/skills-retires.json`, une
+copie est rangée sous `.claude/skills-retires/`, et `remet NOM` défait.
+
+À la clôture d'une étape qui nomme un savoir-faire, la fin de tour note s'il a
+été ouvert (appel ou notice lue, dans les transcriptions des sept derniers
+jours), ou si l'étape a écrit « savoir-faire : aucun (raison) ». Observation
+sans renvoi, comme les preuves ; `harnais mesure` en tire le réflexe sur les
+étapes.
+
+### Le crochet avant commit commun (lot 6, 21/12/2026)
+
+La garde de commit juge aussi ce que le commit **ferait entrer**, avant les
+règles de la mémoire, chez tous les agents — sans crochet git à poser dépôt par
+dépôt. Trois refus :
+
+- **un fichier de secrets** (`.env`, `.env.*` sauf les gabarits, `.envrc`, ce
+  qui vit sous un dossier `.…secrets/`) : sans échappatoire. `.mcp.json` n'en est
+  pas un, il se versionne ; ses clés sont vues comme les autres ;
+- **une clé en clair** dans une ligne ajoutée, aux formes que le coffre connaît :
+  le refus dit la sorte, le fichier et une empreinte, jamais la valeur.
+  ` # cle-publique` l'ouvre, pour une clé faite pour partir dans l'app, sur la
+  confirmation de l'humain ;
+- **des marques de conflit** : `<<<<<<<` et `>>>>>>>` dans le même fichier. Un
+  titre souligné de `=======` n'en est pas un ; ` # conflit-voulu` ouvre un
+  fichier qui doit les porter (une doc, un essai).
+
+Ce que le commit retire n'est jamais jugé : retirer une fuite passe toujours.
+`git commit -a` fait juger aussi les fichiers suivis non indexés. `mind-ok` ne
+lève aucune de ces règles. Pas jugé : les chemins nommés sur la ligne
+(`git commit <chemin>`), comme pour le reste de la garde ; la mise en forme du
+code, propre à chaque projet. L'essai sur leurre a son cas, `avant-commit`.
+
+### La relecture du code à contexte neuf (lot 6, 21/12/2026)
+
+L'étape « Contre-expertise » des parcours `fonctionnalite` et `flux-donnees`
+disait « contrôle : aucun (relecture) ». Elle a maintenant un contrôle :
+`harnais relis --base <la branche de départ>`, lancé par `harnais parcours
+controle`, qui écrit la preuve si le juge confirme.
+
+Le juge reçoit le diff depuis la base commune (commité ou non), la section du
+parcours (ce que le changement devait faire) et ses critères,
+`criteres-relecture-code.md`, livrés avec le paquet. Rien de la conversation. Il
+tourne dans un dépôt git neuf et vide (sa propre racine, donc sans mémoire), sans
+outil, sans serveur MCP, sans les réglages de l'utilisateur, et
+`CLAUDE_CODE_DISABLE_CLAUDE_MDS` lui coupe tout `CLAUDE.md` — mesuré le
+21/12/2026 : sans ces réglages, il recevait les notes de la machine et une
+mémoire. `--bare` couperait tout, mais n'accepte qu'une clé d'API. Il répond CONFIRME (code 0), CONTREDIT ou INSUFFISANT (code 1),
+suivis d'au plus dix retours. Rien à relire, diff de plus de 120 000 caractères
+(relire par morceaux : `-- <dossier>`), plafond du jour atteint : code 2, rien
+n'est relu. Les fichiers non suivis sont nommés, non relus. Chaque relecture
+laisse une ligne dans `relecture/relis.log` du dossier d'état : le verdict, jamais
+le code.
+
+Le juge de la fin de tour (les lignes `?constat`) n'avait jamais servi sur le
+poste (mesuré le 21/12/2026 : aucune ligne `?constat`, aucune demande, aucun
+verdict) et n'aurait pas pu démarrer sous Windows. Les deux juges partagent
+maintenant le même lancement : le CLI du processus (`CLAUDE_CODE_EXECPATH`), puis
+`~/.local/bin/claude`, puis le PATH ; le modèle du forfait ; l'invite par l'entrée
+(la ligne de commande de Windows s'arrête à 32 767 caractères) ; 480 s au plus.
 
 ## 12. Ce que ça ne fait pas
 

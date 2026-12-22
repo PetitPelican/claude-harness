@@ -307,8 +307,7 @@ class ParLeLanceur(unittest.TestCase):
                 contextlib.redirect_stderr(io.StringIO()):
             adopte.main([self.p, "--go"])
         f = os.path.join(self.p, "brain", "fact", "rules.md")
-        with open(f, encoding="utf-8") as h:
-            t = h.read()
+        t = "# Règles — Solo\n\n- une règle\n"      # plus de gabarit posé (lot 3.1)
         with open(f, "w", encoding="utf-8") as h:
             h.write("---\nproduction: main\n---\n" + t)
 

@@ -150,7 +150,10 @@ def borne(x):
 def espace(depart, creer):
     """Le dossier du carnet, ou None."""
     import memoire
-    if memoire.racine_depot(depart) is None:
+    # « PAS UN DÉPÔT » SE DEMANDE À L'ARBRE COURANT, pas au dépôt principal : un
+    # arbre de travail d'un dépôt nu n'a pas de principal et il est un dépôt
+    # (20/12/2026 — voir `memoire.resous_depuis`).
+    if memoire.arbre_courant(depart) is None:
         return None
     # LA FORME DÉCIDE, ET ELLE EST DÉCIDÉE UNE SEULE FOIS — dans le résolveur.
     #
@@ -195,6 +198,17 @@ def slug(nom):
 def fichier(esp, agent, quand):
     """`quand` : une date (ou un instant) — seul `%Y-%m` compte."""
     return os.path.join(esp, "%s-%s.md" % (quand.strftime("%Y-%m"), slug(agent)))
+
+
+def tenu_par(esp, agent):
+    """Cet agent a-t-il déjà une page dans CE carnet ? (`AAAA-MM-<agent>.md`)"""
+    fin = "%s.md" % slug(agent)
+    try:
+        noms = os.listdir(esp)
+    except OSError:
+        return False
+    return any(len(n) == 8 + len(fin) and n[8:] == fin and n[4] == "-" and n[7] == "-"
+               and n[:4].isdigit() and n[5:7].isdigit() for n in noms)
 
 
 def empreinte(date, heure, auteur, texte):
@@ -749,3 +763,37 @@ def amorce_cli(args):
         return 0
     sys.stderr.write("carnet non amorcé : aucun dépôt trouvé depuis %s\n" % ou)
     return 1
+
+
+# ── LE BILAN DU CARNET (lot 4.2, plan approuvé le 20/12/2026) ─────────────
+#
+# Réparé au lot 0, le carnet se garde ou se retire SUR CHIFFRES : gardé si plus
+# de la moitié des annonces sont acquittées, après deux semaines de mesure. Par
+# agent : les annonces qui lui sont adressées par un AUTRE (`↗ <lui> :`, ou
+# `tous`), celles que son briefing lui a servies (`.etat/<lui>-<session>.lu`),
+# celles qu'il a acquittées (`↩ <empreinte>` dans SON fichier).
+
+def bilan(esp, agent):
+    """`{"adressees", "servies", "acquittees"}` pour cet agent, ou None sans carnet."""
+    if esp is None or not os.path.isdir(esp):
+        return None
+    moi = sansaccents(agent).strip(BLANCS)
+    es = [e for e in entrees(esp)
+          if sansaccents(e.auteur).strip(BLANCS) != moi and any(vise(q, agent) for q, _ in e.pour)]
+    servis = set()
+    d = os.path.join(esp, ".etat")
+    debut = slug(agent) + "-"
+    try:
+        noms = os.listdir(d)
+    except OSError:
+        noms = []
+    for n in noms:
+        if n.startswith(debut) and n.endswith(".lu"):
+            try:
+                with open(os.path.join(d, n), encoding="utf-8", newline="") as h:
+                    servis.update(h.read().split())
+            except (OSError, ValueError):
+                pass
+    acq = set(acquits(esp, agent))
+    return {"adressees": len(es), "servies": sum(1 for e in es if e.id in servis),
+            "acquittees": sum(1 for e in es if e.id in acq)}

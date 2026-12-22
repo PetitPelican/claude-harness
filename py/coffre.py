@@ -63,22 +63,76 @@ def _nom(t):
     return re.split(r"[\\/]", t)[-1].lower()
 
 
+# Les noms de fichiers qui portent des secrets, comparés en minuscules : NTFS et
+# APFS ignorent la casse, `.ENV` y est `.env` (audit du CTO, 22/12/2026). La liste
+# s'est élargie le même jour (audit d'Archi) aux clés et identifiants courants.
+NOMS_SECRETS = {".envrc", ".mcp.json", ".npmrc", ".netrc", "_netrc", ".git-credentials",
+                ".pypirc", "credentials.json", "token.pickle"}
+SUFFIXES_SECRETS = (".pem", ".p12", ".pfx")
+_CLE_SSH = re.compile(r"^id_(rsa|dsa|ecdsa|ed25519)(_sk)?$")
+SSH_PUBLICS = {"known_hosts", "known_hosts.old", "config", "authorized_keys", "environment"}
+
+
 def fichier_secret(chemin):
-    """Un fichier qui porte des valeurs de secrets : `.env`, `.env.*` (sauf les
-    gabarits), `.envrc`, `.mcp.json`, et tout ce qui vit sous un dossier caché `.…secrets`."""
-    if not chemin:
+    """Un fichier qui porte des valeurs de secrets, quelle que soit la casse :
+    `.env`, `.env.*` (sauf les gabarits), `.envrc`, `.mcp.json`, `.npmrc`, `.netrc`,
+    `.git-credentials`, `.pypirc`, `credentials.json`, `client_secret*.json`,
+    `token.pickle`, les clés (`*.pem`, `*.p12`, `*.pfx`, `id_rsa`…, tout `.ssh/` sauf
+    le public), `.aws/credentials`, `token` ou `*.token` dans un dossier caché, et tout ce
+    qui vit sous un dossier caché `.…secrets`."""
+    if not chemin or not isinstance(chemin, str):
         return False
     p = os.path.expanduser(chemin.strip("'\""))
     morceaux = [m for m in re.split(r"[\\/]", p) if m]
     if not morceaux:
         return False
-    base = morceaux[-1]
+    base = morceaux[-1].lower()
+    parent = morceaux[-2].lower() if len(morceaux) > 1 else ""
     if base == ".env" or base.startswith(".env.") or base.startswith(".env*"):
-        if not base.lower().endswith(SANS_VALEURS):
+        if not base.endswith(SANS_VALEURS):
             return True
-    if base in (".mcp.json", ".envrc"):
+    if base in NOMS_SECRETS or base.endswith(SUFFIXES_SECRETS) or _CLE_SSH.match(base):
+        return True
+    if base.startswith("client_secret") and base.endswith(".json"):
+        return True
+    if parent == ".aws" and base == "credentials":
+        return True
+    if parent == ".ssh" and base not in SSH_PUBLICS and not base.endswith(".pub"):
+        return True
+    # Le jeton d'un service local, rangé dans son dossier caché (`~/.service/token`) :
+    # qui le lit parle au service à la place de l'humain (audit du CTO, 22/12/2026).
+    # Hors d'un dossier caché, un fichier `token` est du code et passe.
+    if (base == "token" or base.endswith(".token")) and parent.startswith(".") and parent not in (".", ".."):
         return True
     return any(re.match(r"^\.[\w.-]*secrets?$", m, re.I) for m in morceaux[:-1])
+
+
+# Un joker qui vise un fichier caché (`.e?v`, `.en*`) est jugé contre ces noms ;
+# un autre (`*.pem`), contre le disque.
+_EXEMPLES_CACHES = (".env", ".env.local", ".env.production", ".envrc", ".mcp.json", ".npmrc",
+                    ".netrc", ".git-credentials", ".pypirc")
+
+
+def _sur_disque(motif, cwd):
+    import glob
+    try:
+        return glob.glob(os.path.join(cwd or os.getcwd(), os.path.expanduser(motif)))
+    except (OSError, ValueError):
+        return []
+
+
+def secret_vise(chemin, cwd=None):
+    """Le fichier nommé, ou l'un de ceux qu'un joker désigne, porte des secrets."""
+    if fichier_secret(chemin):
+        return True
+    if not isinstance(chemin, str) or not re.search(r"[*?\[]", chemin):
+        return False
+    import fnmatch
+    base = re.split(r"[\\/]", chemin)[-1].lower()
+    if base.startswith(".") and any(fnmatch.fnmatchcase(e, base) and fichier_secret(e)
+                                    for e in _EXEMPLES_CACHES):
+        return True
+    return any(fichier_secret(f) for f in _sur_disque(chemin, cwd))
 
 
 def _option(args, *noms):
@@ -136,7 +190,7 @@ def _reducteur(prog, args):
     return False
 
 
-def _commande(prog, args):
+def _commande(prog, args, cwd=None):
     """`(raison, taisable)` si la commande affiche des valeurs, sinon None.
     `taisable` : `--silent` la fait taire (les écritures Doppler)."""
     mots = _mots(args)
@@ -220,10 +274,72 @@ def _commande(prog, args):
                 and not any(a in ("-e", "-f", "--regexp", "--file") for a in args)):
             fichiers = fichiers[1:]         # le premier mot est le motif ou le programme
         for f in fichiers:
-            if fichier_secret(f):
+            if secret_vise(f, cwd):
                 return ("`%s %s` affiche un fichier de secrets — pour ses noms seuls : "
                         "`grep -oE '^[A-Z_][A-Z0-9_]*=' %s` (ou `jq keys` pour un JSON)" % (prog, f, f), False)
+        return None
+    if prog == "git":
+        return _git(args)
+    if prog in INTERPRETES:
+        code = _code_en_ligne(prog, args)
+        if code and _lit_un_secret(code):
+            return ("`%s` lit un fichier de secrets et en affiche le contenu — pour ses noms "
+                    "seuls : `grep -oE '^[A-Z_][A-Z0-9_]*=' FICHIER` (ou `jq keys` pour un "
+                    "JSON)" % prog, False)
     return None
+
+
+# ── git et les interprètes (audit du 22/12/2026) ─────────────────────────
+
+GIT_OPTIONS_A_VALEUR = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
+GIT_CONTENU = {"show", "diff", "blame", "annotate", "log", "whatchanged", "grep", "cat-file"}
+GIT_REDUIT = {"--stat", "--name-only", "--name-status", "--shortstat", "--numstat", "--quiet",
+              "--exit-code", "--summary", "--dirstat", "--raw"}
+
+
+def _git(args):
+    i = 0
+    while i < len(args) and args[i].startswith("-"):
+        i += 2 if args[i] in GIT_OPTIONS_A_VALEUR else 1
+    if i >= len(args) or args[i] not in GIT_CONTENU:
+        return None
+    sous, reste = args[i], args[i + 1:]
+    if any(a in GIT_REDUIT or a.startswith(("--stat=", "--dirstat=")) for a in reste):
+        return None
+    if sous == "cat-file" and "-p" not in reste:
+        return None                         # `-t`, `-s`, `-e` : le type, la taille, l'existence
+    if sous in ("log", "whatchanged") and not any(
+            a in ("-p", "--patch", "-u") or a.startswith("-L") for a in reste):
+        return None
+    for a in reste:
+        if a.startswith("-"):
+            continue
+        chemin = a.split(":", 1)[1] if ":" in a and not re.match(r"^[A-Za-z]:[\\/]", a) else a
+        if fichier_secret(chemin):
+            return ("`git %s %s` affiche le contenu d'un fichier de secrets — `git %s --stat` "
+                    "ou `--name-only` pour savoir ce qui a changé" % (sous, a, sous), False)
+    return None
+
+
+INTERPRETES = {"python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php"}
+_DRAPEAUX_CODE = {"-c", "-e", "-p", "-r", "--eval", "--print", "eval"}
+_LIT = re.compile(r"\bopen\s*\(|read_text|read_bytes|readFileSync|readFile\s*\(|"
+                  r"createReadStream|File\.read|IO\.read|file_get_contents|dotenv_values|"
+                  r"\bslurp\b|Get-Content", re.I)
+_LITTERAL = re.compile(r"(['\"])([^'\"\n]{1,200})\1")
+
+
+def _code_en_ligne(prog, args):
+    for k, a in enumerate(args):
+        if a in _DRAPEAUX_CODE and k + 1 < len(args):
+            return args[k + 1]
+    return None
+
+
+def _lit_un_secret(code):
+    """Le code ouvre un fichier de secrets nommé en clair et le lit."""
+    return bool(_LIT.search(code)) and any(fichier_secret(m.group(2))
+                                           for m in _LITTERAL.finditer(code))
 
 
 # ── la ligne de commande ─────────────────────────────────────────────────
@@ -237,12 +353,23 @@ def _jetons(ligne):
 
 
 def _lignes(cmd):
-    """Les lignes de commande, suites `\\` jointes et corps de heredoc sautés."""
-    lignes, fin_heredoc, courante = [], None, ""
+    """Les lignes de commande, suites `\\` jointes et corps de heredoc sautés — sauf
+    celui qu'un interprète exécute (`python - <<'EOF'`) : il est rendu comme son code
+    en ligne (`-c CORPS`), que `_commande` lit (audit du 22/12/2026)."""
+    import shlex
+    lignes, fin_heredoc, courante, corps = [], None, "", []
     for l in cmd.replace("\r\n", "\n").split("\n"):
         if fin_heredoc is not None:
             if l.strip() == fin_heredoc:
                 fin_heredoc = None
+                ouvre = lignes[-1]
+                tete = ouvre.split("<<")[0].split()
+                prog = re.split(r"[\\/]", tete[0])[-1].lower() if tete else ""
+                if (prog[:-4] if prog.endswith(".exe") else prog) in INTERPRETES:
+                    lignes[-1] = ouvre + " -c " + shlex.quote("\n".join(corps))
+                corps = []
+            else:
+                corps.append(l)
             continue
         if l.endswith("\\"):
             courante += l[:-1] + " "
@@ -386,7 +513,18 @@ def _juge_jetons(jetons, profondeur, capture, cwd=None):
                 if r:
                     return r
                 continue
-            d = _commande(prog, args)
+            if prog in ("cmd", "powershell", "pwsh"):
+                # `cmd /c type .env`, `powershell -c "gc .env"` : le texte lancé, traduit
+                # dans la forme que ce garde juge (audits du 22/12/2026).
+                import powershell
+                s = powershell.lance(prog, args)
+                if s:
+                    r = _juge_texte(powershell.en_bash(s), profondeur + 1,
+                                    capture or _redirige(chaine[-1], 1), cwd)
+                    if r:
+                        return r
+                continue
+            d = _commande(prog, args, cwd)
             if d is None and prog not in ("doppler",) and _lance_doppler(seg, args, cwd):
                 # `~/.secrets/coffre prd secrets` : un lanceur qui finit par
                 # `exec doppler "$@"`. Ses premiers mots sont à lui ; Doppler commence

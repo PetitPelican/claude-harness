@@ -75,7 +75,7 @@
             "timeout": 10
           }
         ],
-        "matcher": "mcp__ccd_session__start_session|mcp__ccd_session__hand_off_to_session"
+        "matcher": "mcp__ccd_session__start_session|mcp__ccd_session__hand_off_to_session|mcp__cockpit__start_session"
       },
       {
         "hooks": [
@@ -117,7 +117,7 @@
             "timeout": 20
           }
         ],
-        "matcher": "Bash"
+        "matcher": "Bash|PowerShell"
       },
       {
         "hooks": [
@@ -147,7 +147,7 @@
             "timeout": 10
           }
         ],
-        "matcher": "Bash|Read|Grep"
+        "matcher": "Bash|PowerShell|Read|Grep"
       },
       {
         "hooks": [

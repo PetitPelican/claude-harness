@@ -38,6 +38,10 @@ ecarts=0
 ok() { echo "  ✓ $1"; }
 ko() { echo "  ✗ $1"; ecarts=$((ecarts+1)); }
 tient() { if eval "$2"; then ok "$1"; else ko "$1"; fi; }
+# `sed -i ''` est la forme BSD (macOS) ; GNU (Linux, Git Bash sous Windows) y lit
+# l'expression comme un fichier : mesuré le 20/12/2026, deux écarts qui
+# jugeaient l'instrument. On réécrit donc par un fichier neuf, sous tout système.
+edite() { sed "$1" "$2" > "$2.neuf" && mv "$2.neuf" "$2"; }
 
 avant=$(cat "$TODO")
 o=$(entre "refais la page d'accueil")
@@ -60,12 +64,12 @@ o=$(fin)
 tient "fin de tour : UNE fois — la seconde laisse finir" '! grep -q "!cible" <<<"$o"'
 
 entre "!cible deuxieme chose" > /dev/null
-sed -i '' 's/^- \[ \] \*\*deuxieme chose/- [x] **deuxieme chose/' "$TODO"
+edite 's/^- \[ \] \*\*deuxieme chose/- [x] **deuxieme chose/' "$TODO"
 o=$(fin)
 tient "cochée : fermée sans bruit" '! grep -q "!cible" <<<"$o" && grep -q "	faite	deuxieme" "$CIBLES"'
 
 entre "!cible troisieme chose" > /dev/null
-sed -i '' '/troisieme chose/d' "$TODO"
+edite '/troisieme chose/d' "$TODO"
 o=$(fin)
 tient "retirée sans être cochée : renvoie au travail" 'grep -q "retirée du todo SANS être cochée" <<<"$o"'
 

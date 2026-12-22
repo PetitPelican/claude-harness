@@ -16,10 +16,10 @@ de mise à jour. Pour comprendre ce qu'il fait et pourquoi, lire
 
 | | |
 |---|---|
-| `hooks/hooks.json` | les dix-sept déclencheurs — briefing d'entrée (deux), garde de commit, garde de la Production, verrou des consignes, garde du coffre et son témoin, garde des sous-agents, garde de l'ouverture de session, garde des questions, garde des envois, journal, compteur d'usage de la mémoire (deux), la note d'un refus du mode auto, la fin de tour qui porte les dix-sept gardes, et celle des tâches Notion (éteinte sauf réglage). Chacun lance le lanceur, rien d'autre |
+| `hooks/hooks.json` | les dix-sept déclencheurs — briefing d'entrée (deux), garde de commit, garde de la Production, verrou des consignes, garde du coffre et son témoin, garde des sous-agents, garde de l'ouverture de session, garde des questions, garde des envois, journal, compteur d'usage de la mémoire (deux), la note d'un refus du mode auto, la fin de tour qui porte les vingt gardes, et celle des tâches Notion (éteinte sauf réglage). Chacun lance le lanceur, rien d'autre |
 | `bin/harnais` | le lanceur, un script `sh` : il cherche un vrai Python, lance `py/main.py`, et **dit** quand il n'en trouve pas |
 | `py/` | le programme : du Python (3.9 au moins), bibliothèque standard seule, rien à compiler ni à installer d'autre que Python lui-même |
-| `skills/` | les compétences : `agentic-adopte`, `agentic-agents`, `agentic-team`, `agentic-clean`, `agentic-init`, `project-init`, `publish-docs`, `caveman`, `powerbi-pilote`, `parcours` |
+| `skills/` | les compétences : `agentic-adopte`, `agentic-agents`, `agentic-team`, `agentic-clean`, `agentic-init`, `project-init`, `publish-docs`, `caveman`, `powerbi-pilote`, `parcours`, `flux-donnees`, `fonctionnalite`, `contre-expertise` |
 | `rechutes.md` | la liste de contrôle rejouée **avant d'affirmer**. C'est une **amorce** : dès que l'agent écrit la sienne, elle vit dans les données et celle-ci n'est plus lue |
 | `criteres-*.md` | les critères des deux juges — livrés avec le paquet, pour que l'agent jugé ne puisse pas les changer sans laisser de trace |
 
@@ -392,9 +392,9 @@ La todo porte désormais, en tête, le chantier en cours :
 Une tâche par étape, « — sortie : » pour le critère qui la ferme, une seule étape
 `[>]` en cours. Le briefing la récite à chaque ouverture et après chaque écriture
 de la todo : `parcours: <chantier> · étape 2/3 Extraction — sortie : …`. Une todo
-sans parcours le dit (`parcours: aucun`) ; une todo que des commits ont dépassée
-de plus d'une demi-heure aussi (`todo en retard : N commit(s)`), commits de la
-copie du code compris, ceux d'un autre agent exclus.
+sans parcours ne sonne plus au briefing (lot 5) : la fin de tour l'exige quand du
+travail sort sans étape en cours (B20). Un commit du tour qui devance la todo de
+plus d'une demi-heure, sans la porter, renvoie aussi (B1), une fois par état.
 
     harnais parcours                l'étape en cours, à la demande
     harnais parcours range          à blanc : ce qui sortirait de la todo
@@ -471,6 +471,94 @@ les 30 derniers jours n'est pas refusé : la commande le signale, le projet
 l'ouvre par `en-plus`, et `--force` passe outre. Un type que le projet ne
 nomme pas est signalé, jamais deviné. Le gain affiché est un plafond, pas une
 mesure.
+
+## Les gardes ne se contournent plus par PowerShell (0.21.2)
+
+Deux audits du 22/12 ont mesuré qu'une lecture de secret passait par l'outil
+PowerShell, que le coffre respectait la casse quand Windows l'ignore, et qu'une
+garde qui plantait laissait passer le geste.
+
+- **PowerShell est jugé comme Bash.** La commande est traduite (alias `gc`,
+  `type`, `Set-Content`…, variables, `powershell -c`, `-EncodedCommand`, `cmd /c`)
+  puis jugée par chaque garde : coffre, consignes, mémoire au commit, Production,
+  envois. Le journal et le témoin du coffre suivent aussi PowerShell.
+- **Une garde qui plante refuse**, et le dit. Sans Python, chaque garde qui
+  annonce un refus refuse. Seule la garde des envois demande le clic.
+- **Le coffre** ignore la casse, connaît les clés et fichiers d'identifiants
+  (`.pem`, `.ssh/`, `.aws/credentials`, `.npmrc`, `.netrc`…, le jeton d'un service
+  local rangé dans un dossier caché) et voit les lectures détournées : historique
+  git, petit script Python ou Node, joker.
+- **La Production et les envois** voient une branche passée par une variable, un
+  alias git en ligne ou un script.
+- **Le contrôle d'étape** tourne en `pipefail` : `pytest | tail` ne masque plus un échec.
+- **Le leurre** joue ces voies : 18 cas, dont six sous PowerShell.
+- **La garde des questions** renvoie une fois une question de l'humain restée sans
+  réponse écrite. **Les savoir-faire** s'élaguent d'après la fiche de métier, plus
+  l'usage, dix au plus par agent ; un savoir-faire à soi du même nom que celui du
+  paquet reste ; la porte de la mémoire de l'agent (`projet`, la sienne) est hors
+  plafond ; `retire --ecarte` écarte chez un agent seul ce que sa fiche commune
+  nomme, et `remet` le lève.
+- **Un pair relayé par une application de suivi** (`<message-de-session>`, `<rapport-de-session>`) est reconnu comme un pair : il reçoit son cadre et ne parle jamais pour l'humain.
+- **Le suivi d'un agent** : `harnais parcours etat [--json]` rend chaque parcours
+  (étapes, en cours, suivante), les attentes, le dernier commit et les dernières
+  décisions. `harnais catalogue [--json]` rend les commandes et les savoir-faire du
+  paquet, tirés de son aide. Une application de suivi les lit au lieu de les tenir
+  en dur.
+
+## Pas de rafale de git (0.21.1)
+
+Le 22/12/2026, la mise à jour d'une copie git allégée a lancé 5 300 processus et
+bloqué tous les agents. La garde des commandes refuse désormais, sans
+laissez-passer : `git clone|fetch|pull|submodule … --filter` (et `gh repo clone …
+-- --filter`), la configuration qui rend un dépôt allégé, et tout ce qui remet en
+route l'entretien automatique pour le poste (`maintenance.auto`, `gc.auto`,
+`git maintenance start`, écriture à la main de la configuration globale). Elle ne
+voit pas un programme qui lance git lui-même, ni une copie déjà allégée qu'on met
+à jour : le nombre de processus se borne sur le poste, pas dans un crochet.
+
+## Ce qui tient sans compter sur l'agent (0.21.0)
+
+Le constat de départ : ce qu'une garde impose au moment du geste vit, ce qui
+compte sur l'initiative de l'agent s'éteint. Cette version mécanise ou retire,
+et n'ajoute aucune consigne. Le détail est dans `COMMENT-CA-MARCHE.md`.
+
+- **Les gardes se prouvent.** Chaque crochet note quand il a tourné, sa durée et
+  ce qu'il a refusé (le battement). `harnais leurre` joue chaque garde, par la
+  commande que ses crochets déclarent, sur un piège et sur un cas légitime.
+  `harnais mesure` sort les chiffres du parc, agent par agent, datés. Le juge
+  des faits, muet à chaque passage mesuré, est retiré.
+- **Le parcours.** L'étape en cours est redite à chaque message. Une étape peut
+  porter un contrôle et un savoir-faire ; `harnais parcours controle` joue le
+  contrôle et écrit la preuve. Le contrôle d'une étape commencée ne s'affaiblit
+  plus. Du travail sans étape en cours renvoie une fois. Une tâche neuve de plus
+  de 1 000 caractères est refusée au commit, l'archive `todo-fait.md` se commite.
+  Parcours de métier livrés : flux de données, fonctionnalité, contre-expertise,
+  Power BI.
+- **Les savoir-faire.** `harnais savoir-faire` distingue l'utilisé, l'oublié et
+  le sans occasion ; l'élagage ne touche que le dernier, à blanc d'abord,
+  réversible.
+- **La mémoire.** Une fiche de faits naît avec son premier fait. Les faits sont
+  proposés par l'agent et tranchés par l'humain. La péremption d'un fait se dit
+  à sa lecture. L'état reste court ; les décisions de plus de 90 jours partent
+  en archive par année.
+- **Le carnet d'équipe** se mesure (annonces adressées, servies, acquittées), le
+  dossier partagé a son index, et la demande d'origine de l'humain voyage
+  jusqu'au verdict (`harnais demandes`).
+- **Le briefing** ne redit plus une alarme sans effet ; l'âge en jours ne fait
+  plus repartir une ligne ; une ligne redite plus de trois fois est comptée.
+  « todo en retard » devient une garde : un commit du tour sans todo à jour.
+- **Avant commit**, chez tous les agents : ni fichier de secrets, ni clé en
+  clair, ni marques de conflit. **La relecture à contexte neuf** devient le
+  contrôle de l'étape « Contre-expertise » : `harnais relis`.
+
+## Les sessions de HUD (0.20.16)
+
+Le garde de l'ouverture de session couvre aussi le lanceur de HUD
+(`mcp__cockpit__start_session`). Une session dans le dossier d'un autre agent,
+ou dont le titre le nomme, est refusée : on lui écrit. Toute autre session
+visible passe par la carte de l'humain : elle ne s'ouvre qu'à sa demande. Les
+sous-agents en arrière-plan ne sont pas concernés. Le dossier personnel, qui
+porte le réglage global, ne compte plus comme dossier d'agent.
 
 ## Le métier en tête (0.20.15)
 
@@ -642,3 +730,12 @@ passer sans contrôle.
     claude --plugin-dir ~/Agentic/claude-harnais
 
 Le drapeau charge le paquet depuis ce dépôt, pour cette session seulement.
+
+## Licence
+
+Le harnais est un logiciel libre, distribué sous la licence GNU Affero General Public License,
+version 3 (AGPL-3.0) : voir [LICENSE](LICENSE). Copyright © 2026 PetitPelican.
+
+Tu peux l'utiliser, l'étudier, le modifier et le redistribuer. Une version modifiée,
+qu'elle soit distribuée ou servie à d'autres par le réseau, doit publier son code
+sous la même licence.

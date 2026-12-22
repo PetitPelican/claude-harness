@@ -334,6 +334,8 @@ def _refuse_constante(c):
 def sortie(code, message=None, quoi=None, detail=""):
     if code == 2:
         if quoi is not None:
+            import battement
+            battement.GARDE[0] = quoi          # le battement dira quelle garde a mordu
             vues = recidive(quoi, 7)           # AVANT d'écrire la ligne de ce tour
             journal(quoi, detail)
             # UNE GARDE QUI MORD EST UN RÉSULTAT : ce qu'on avait lu en chemin
@@ -474,13 +476,16 @@ def purge_temoins(jours):
     cumulatifs et durables : on n'y touche JAMAIS — les effacer redonnerait leur
     amnistie de première rencontre et l'arriéré repartirait."""
     limite = time.time() - jours * 86400
-    jetables = (".bloc", ".equipe", ".constat", ".tombe", ".faits", ".compteur")
+    jetables = (".bloc", ".equipe", ".constat", ".tombe", ".faits", ".compteur", ".registre",
+                ".tete-etape", ".sans-etape", ".candidats", ".perimes", ".cloture")
     try:
         noms = os.listdir(etat_dir())
     except OSError:
         return
     for nom in noms:
-        if os.path.splitext(nom)[1] in jetables:
+        # `.experts.json` : l'état par session du juge des faits, retiré le
+        # 20/12/2026 — plus rien ne l'écrit, la purge emporte ce qu'il a laissé.
+        if os.path.splitext(nom)[1] in jetables or nom.endswith(".experts.json"):
             p = os.path.join(etat_dir(), nom)
             try:
                 if os.path.getmtime(p) < limite:
@@ -967,15 +972,67 @@ def libelle_carnet(bloc):
     return t
 
 
-def carnet_tour(agent, todo, esp):
-    """Rend `(écrites, issue de la dernière)` — ce que ce tour a versé au carnet."""
+TOLERANCE_TODO = 1800
+
+
+def commits_sans_todo(racine, avant, apres, t_todo):
+    """Les commits de `avant..apres` arrivés plus d'une demi-heure après la dernière
+    écriture de la todo et qui ne la portent pas. 0 au moindre accroc de git."""
+    o = git_dans(racine, ["log", "%s..%s" % (avant, apres), "--format=%x01%ct", "--name-only"])
+    if not o:
+        return 0
+    n = 0
+    for bloc in o.split("\x01")[1:]:
+        tete, _, fichiers = bloc.partition("\n")
+        ct = tete.strip()
+        if not ct.isdigit() or int(ct) <= t_todo + TOLERANCE_TODO:
+            continue
+        if any(os.path.basename(f.strip()) == "todo.md" for f in fichiers.split("\n") if f.strip()):
+            continue
+        n += 1
+    return n
+
+
+def cle_temoin(agent, r0):
+    """LE NOM D'UN TÉMOIN « PAR AGENT » — PAR PROJET AUSSI, EN ÉQUIPE (20/12/2026).
+
+    En équipe l'agent s'appelle `PO`, `QA`, `OPS` : le nom de son dossier, le même
+    d'un projet à l'autre. Rangé sous ce seul nom, le témoin du carnet était
+    PARTAGÉ par tous les `PO` du poste — le premier à passer prenait l'amnistie
+    de première rencontre, et le suivant déversait d'un coup tout son passif
+    dans son carnet. Le nom du projet se lit, l'empreinte de son chemin tranche
+    entre deux projets du même nom.
+
+    Hors équipe l'agent porte déjà le nom de son projet : rien ne change, et les
+    témoins déjà écrits restent les siens."""
+    import memoire
+    if r0 is None or r0.forme != memoire.Forme.Equipe or not r0.nom_agent or not r0.projet:
+        return slug(agent)
+    x = os.path.normcase(os.path.realpath(r0.projet))
+    return "%s-%s-%s" % (slug(os.path.basename(x.rstrip("/\\"))), sha16(x)[:8], slug(agent))
+
+
+def carnet_tour(agent, todo, esp, cle=None):
+    """Rend `(écrites, issue de la dernière)` — ce que ce tour a versé au carnet.
+    `cle` : le nom du témoin (`cle_temoin`) ; sans elle, le nom de l'agent."""
     import carnet
     texte = lis(todo)
     cochee = _re(r"^\s*[-*]\s*\[(x|X)\]")
     au = audience_re()
     cochees = [b for b in blocs_lignes(texte) if cochee.search(b) and au.search(b)]
-    vus = os.path.join(etat_dir(), slug(agent) + ".carnet")
+    vus = os.path.join(etat_dir(), (cle or slug(agent)) + ".carnet")
     premiere = not os.path.exists(vus)
+    if premiere and cle and cle != slug(agent):
+        # L'ANCIEN TÉMOIN, au nom seul, EST REPRIS LÀ OÙ IL ÉTAIT LE SIEN — et
+        # seulement là. La preuve : le carnet de CE projet porte déjà une page
+        # de cet agent. Sans reprise, une équipe dont le carnet marchait
+        # repasserait par l'amnistie et perdrait l'annonce cochée entre deux
+        # versions ; reprise sans preuve, un homonyme d'un autre projet
+        # hériterait d'un témoin qui n'est pas le sien et déverserait son passif.
+        ancien = os.path.join(etat_dir(), slug(agent) + ".carnet")
+        if os.path.exists(ancien) and carnet.tenu_par(esp, agent):
+            ecrit(vus, lis(ancien))
+            premiere = False
     deja = lignes(lis(vus))
     empreintes = []
     neuves = []
@@ -1056,6 +1113,20 @@ def git_dans(racine, a):
     if o.returncode != 0:
         return None
     return o.stdout.decode("utf-8", "replace")
+
+
+def reprends_tete(racine, repere, ancien):
+    """L'ancien repère, au nom seul, est repris S'IL DÉSIGNE UN COMMIT DE CE
+    DÉPÔT : celui d'un homonyme d'un autre projet n'y existe pas. Sans reprise,
+    le premier tour d'après la mise à jour ne verrait pas ce qui vient d'être
+    commité dans une zone partagée."""
+    if repere == ancien or os.path.exists(repere):
+        return
+    vieux = lis(ancien).strip()
+    if not vieux or any(c not in "0123456789abcdef" for c in vieux):
+        return
+    if git_dans(racine, ["cat-file", "-e", vieux + "^{commit}"]) is not None:
+        ecrit(repere, vieux)
 
 
 def tour_carnet(racine, temoin, zones, a_verse):
@@ -1767,7 +1838,14 @@ def main(entree):
     agent = nom_agent(racine)
     _CTX[0] = (agent, session, racine)
     purge_temoins(7)
-
+    # LE HEAD DU TOUR, relevé une fois par session (B1 et B20). Ce qui a été commité
+    # depuis le relevé précédent est du travail sorti dans la session.
+    tete = (git_dans(racine, ["rev-parse", "HEAD"]) or "").strip()
+    ftete = os.path.join(ed, session + ".tete-etape")
+    tete_avant = lis(ftete).strip()
+    if tete and tete != tete_avant:
+        ecrit(ftete, tete)
+    commite = bool(tete_avant) and bool(tete) and tete != tete_avant
     if code:
         recent = max(mtime(p) for p in code)
         if mtime(todo) < recent:
@@ -1779,6 +1857,33 @@ def main(entree):
                 noms = [os.path.basename(p.rstrip("/\\")) for p in code[:4]]
                 ech = ", ".join(noms) + (", …" if len(code) > 4 else "")
                 sortie(2, MSG_B1.format(ech, ou_todo=ou_todo), "B1-code-sans-todo", str(len(code)))
+
+    # B1, SECONDE SOURCE (lot 5, 21/12/2026) : « todo en retard » sonnait au briefing
+    # chaque matin sans rien exiger. Un commit du tour, plus récent que la todo de
+    # plus d'une demi-heure et qui ne la porte pas, est du travail sorti sans être
+    # noté — même avec une étape en cours, que B20 laisse passer. Une fois par
+    # commit : le HEAD relevé plus haut avance à chaque fin de tour, un commit n'est
+    # vu que dans le tour qui l'a fait.
+    if commite:
+        n = commits_sans_todo(racine, tete_avant, tete, mtime(todo))
+        if n:
+            sortie(2, MSG_B1.format("%d commit(s) dans ce tour" % n, ou_todo=ou_todo),
+                   "B1-code-sans-todo", str(n))
+    # --- 1 bis. B20 — DU TRAVAIL SANS ÉTAPE (lot 1.8, 21/12/2026) ------------
+    # Du code modifié, ou commité pendant la session, alors que la todo n'a pas
+    # d'étape de parcours en cours (pas de parcours, ou un parcours fini) : le
+    # travail avance hors de tout but écrit. Garde d'ÉTAT, mais UNE fois par
+    # session : elle demande d'écrire le chantier, pas de le réécrire à chaque tour.
+    if code or commite:
+        import briefing
+        p = briefing.etapes_todo(lis(todo))
+        if p is None or briefing.en_cours(p[1]) is None:
+            temoin = os.path.join(ed, session + ".sans-etape")
+            if not os.path.exists(temoin):
+                ecrit(temoin, "1")
+                sortie(2, MSG_B20.format(ou_todo=ou_todo, quoi="sans parcours" if p is None
+                                         else "le parcours « %s » est fini" % (p[0] or "todo")),
+                       "B20-sans-etape", str(len(code)))
 
     # --- 1 ter ter. CE QU'IL T'A DEMANDÉ DANS LE FIL — `!cible` -------------
     # La même garde que la précédente, seconde source : la conversation. Elle ne
@@ -1794,13 +1899,20 @@ def main(entree):
 
     # --- 1 quater. LE CARNET D'ÉQUIPE --------------------------------------
     import carnet
-    esp = carnet.espace(racine, False)
+    # L'ESPACE COMMUN SE CHERCHE DEPUIS LE DOSSIER DE L'AGENT, comme le fait le
+    # briefing — pas depuis sa copie du code. Il appartient au dépôt de la
+    # mémoire ; `racine`, en équipe, est `code/`, un AUTRE dépôt. Mesuré le
+    # 20/12/2026 : le briefing servait un carnet que la fin de tour ne
+    # trouvait pas, et aucune annonce n'y est jamais arrivée.
+    en_equipe = _r0.forme == memoire.Forme.Equipe and bool(_r0.nom_agent)
+    esp = carnet.espace(_r0.mind if en_equipe else racine, False)
+    cle = cle_temoin(agent, _r0)
     # INITIALISÉES AVANT LA BRANCHE, et c'est le point : un seul projet de
     # l'atelier a un espace d'équipe, et pour les autres tout ce qui lirait
     # `ecrites` plus bas tomberait — en SILENCE, puisque le hook est fail-open.
     ecrites = []
     if esp is not None:
-        ecrites, issue = carnet_tour(agent, todo, esp)
+        ecrites, issue = carnet_tour(agent, todo, esp, cle)
         # LE MÉCANISME DE SENSE-LAB, à l'identique : ce que l'agent avait LU
         # voit sa confiance bouger quand il déclare son issue — sans qu'il
         # désigne quoi que ce soit. Un échec grave coûte cinq réussites.
@@ -1812,7 +1924,8 @@ def main(entree):
         # concerne les autres — on le lit du chemin qu'il a touché.
         zones = zones_partagees(esp)
         if zones:
-            repere = os.path.join(ed, slug(agent) + ".tete")
+            repere = os.path.join(ed, cle + ".tete")
+            reprends_tete(racine, repere, os.path.join(ed, slug(agent) + ".tete"))
             touches = tour_carnet(racine, repere, zones, bool(ecrites))
             if touches:
                 sig = sha16("carnet|" + "|".join(sorted(touches)))
@@ -1822,6 +1935,16 @@ def main(entree):
                     touches = touches[:4]
                     sortie(2, MSG_B5.format(", ".join(touches), ou_todo=ou_todo),
                            "B5-carnet", str(len(touches)))
+        # L'INDEX DU DOSSIER PARTAGÉ (lot 4.3) : tenu par le paquet, jamais par
+        # l'agent. Exclu de git dans la copie (voir `partage`) : le commit de la
+        # mémoire qui suit ne le prend pas, deux postes ne s'y heurtent pas.
+        # Jamais de renvoi : un index en retard n'est pas une faute de l'agent.
+        try:
+            import partage
+            if not partage.a_jour(esp):
+                partage.index(esp)
+        except OSError:
+            pass
 
     # --- 1 quinquies. LA MÉMOIRE DÉPORTÉE S'ENREGISTRE TOUTE SEULE ---------
     # Sans ce bloc elle n'aurait AUCUN historique — on aurait échangé la
@@ -1837,9 +1960,9 @@ def main(entree):
     # deux personnes, deux machines, un seul souvenir.
     #
     # UN EXPERT ÉCRIT SES FAITS LUI-MÊME (12/10/2026) : c'est ce que le commanditaire lui
-    # demande, et ce que la garde B16 exige. Ils s'enregistrent donc avec le
-    # reste, et B6 se tait — elle s'opposerait à B16 sur la même écriture. Le
-    # registre local, lui, ne s'enregistre jamais.
+    # demande. Ils s'enregistrent donc avec le reste, et B6 se tait — elle
+    # s'opposerait à la règle de son métier sur la même écriture. Le registre
+    # local, lui, ne s'enregistre jamais.
     expert = socle_profil_expert()
     if d_mind is not None:
         import synchro
@@ -1871,20 +1994,15 @@ def main(entree):
                     ech = faits_touches[:4]
                     sortie(2, MSG_B6.format(", ".join(ech)), "B6-faits", str(len(faits_touches)))
 
-    # --- 1 sexies. B16 — LES FAITS QUE LE COMMANDITAIRE DONNE À UN EXPERT -------------
-    # Garde d'ÉTAT : elle renvoie même après un premier renvoi de ce tour (le
-    # juge relit, c'est ce qui prouve que l'agent a vraiment noté), une fois par
-    # état. Voir `experts.py`.
+    # --- 1 sexies. B16 — LE REGISTRE LOCAL D'UN EXPERT RESTE HORS DU DÉPÔT -----
+    # Garde d'ÉTAT, une fois par état. Plus aucun modèle n'est appelé ici : le
+    # juge des faits a été retiré le 20/12/2026 (1 014 passages muets sur un
+    # poste réel, aucun avis rendu). Voir `experts.py`.
     if expert and d_fact is not None:
         import experts
-        v = experts.garde(data, d_fact, ed, session,
-                          lambda p: ou_ecrire(racine, p))
+        v = experts.garde(d_fact, ed, session, lambda p: ou_ecrire(racine, p))
         if v is not None:
-            texte, quoi, detail = v
-            if quoi in ("B16-muet", "B16-coupe"):
-                journal(quoi, detail)
-            else:
-                sortie(2, texte, quoi, detail)
+            sortie(2, *v)
 
     # --- 1 septies. B17 — UNE COMMANDE À TAPER, POUR QUELQU'UN QUI N'A PAS DE TERMINAL
     # AVANT la sortie anticipée « le todo n'a pas bougé » : ce que le commanditaire lit dans le
@@ -1919,6 +2037,58 @@ def main(entree):
         if "mode edit" not in dernier_message(data).lower():
             sortie(2, MSG_B17_REFUS.format(refus.get("outil", "?"), refus.get("raison", "")),
                    "B17-refus-auto", str(refus.get("outil", "?")))
+
+    # --- 1 octies. LA CLÔTURE DES ÉTAPES DU PARCOURS (lot 1.4, 21/12/2026) ---
+    # En OBSERVATION : notée selon sa preuve, jamais renvoyée (décision de
+    # l'humain du 20/12). Avant la sortie « todo inchangée » : une étape cochée
+    # est vue au tour même. Sans crochet ni parcours, une lecture de la todo.
+    import parcours
+    _ag = parcours._agent()           # le même dossier que `harnais parcours controle`
+    if _ag is not None:
+        _tp = data.get("transcript_path")
+        parcours.observe(_ag, lis(todo),
+                         os.path.dirname(_tp) if isinstance(_tp, str) and _tp else None)
+
+    # --- 1 nonies. B21 — LES FAITS PROPOSÉS, TRANCHÉS EN FIN DE CHANTIER -----
+    # Lot 3.2 (décision de l'humain du 20/12/2026 : « aux boutons, en fin de
+    # chantier »). Des faits proposés par CET agent attendent, le chantier est
+    # clos, et c'est l'humain qui a ouvert le tour (jamais un pair) : une
+    # question groupée, quatre faits au plus. Une fois par session et par lot de
+    # faits — la garde demande de poser, pas de reposer à chaque tour.
+    import faits as _faits
+    _fa = _faits._agent()
+    _ff = _faits.fact_de(_fa)
+    if _ff is not None:
+        _m = _faits.garde(_fa, _ff, lis(todo), data.get("transcript_path"))
+        if _m:
+            _cs = _faits.en_attente(_ff, _fa)
+            sig = sha16("candidats|" + "|".join(str(c["n"]) for c in _cs))
+            temoin = os.path.join(ed, session + ".candidats")
+            if lis(temoin).strip() != sig:
+                ecrit(temoin, sig)
+                sortie(2, _m, "B21-faits-candidats", str(len(_cs)))
+
+    # --- 1 decies. B22 — L'ÉTAT À LA CLÔTURE DU CHANTIER (lot 3.5) -----------
+    # On ne ferme pas un chantier sans avoir touché l'état : un parcours qui se
+    # clôt alors que l'état n'a pas bougé depuis le dernier tour où il était
+    # ouvert renvoie, une fois par session, tant que l'état n'a pas bougé. Le
+    # plafond de 40 lignes est dit, pas exigé (version d'observation).
+    import etat as _etat
+    _st = os.path.join(os.path.dirname(todo), "state.md")
+    if os.path.isfile(_st):
+        _c = _etat.cloture(_fa, lis(todo), _st)
+        if _c:
+            temoin = os.path.join(ed, session + ".cloture")
+            sig = sha16("cloture|" + _c)
+            if lis(temoin).strip() != sig:
+                ecrit(temoin, sig)
+                _n = _etat.lignes(lis(_st))
+                _ou = ou_ecrire(_r0.mind if (_r0.forme == memoire.Forme.Equipe and _r0.nom_agent)
+                                else racine, _st)
+                sortie(2, _etat.MSG_B22.format(
+                    titre=_c, ou=_ou,
+                    taille=_etat.MSG_B22_TAILLE.format(n=_n, max=_etat.ETAT_MAX)
+                    if _n > _etat.ETAT_MAX else ""), "B22-etat-a-la-cloture", str(_n))
 
     # --- 2. composer ce qui attend le commanditaire ----------------------------------
     # Mesuré : trop pour être payé à chaque tour, d'où la garde sur la date du
@@ -2416,6 +2586,22 @@ RECIDIVE_MSG = (
     "\n"
     "Avant de repartir, ouvre `~/.claude/rechutes.md` : qu'aurait-il fallu vérifier avant ? Seuls les TITRES en gras (`- **question ?**`) au-dessus de la ligne « ÉCRITURE » sont relus aux agents — une ligne ajoutée en fin de fichier ne revient jamais à personne. Si une question dit déjà à peu près ça, AFFÛTE son titre ; sinon ajoute une question dans la bonne section. La même leçon apprise deux fois est une seule règle. N'y mets jamais une panne d'environnement, ni une affirmation négative sur un outil.\n"
 )
+
+MSG_B20 = (
+    "attente : du code a bougé dans ce tour sans étape en cours ({quoi}) dans `{ou_todo}`. "
+    "Le travail avance hors de tout but écrit : celui qui reprend ne sait ni où tu en es, ni "
+    "quand c'est fini.\n"
+    "\n"
+    "Avant de rendre la main, écris le chantier en tête de la todo, l'étape en cours marquée "
+    "`[>]` :\n"
+    "\n"
+    "## Parcours — <le chantier>\n"
+    "- [x] 1. <fait> — sortie : <la preuve>\n"
+    "- [>] 2. <en cours> — sortie : <ce qui la ferme> — contrôle : `<la commande qui le prouve>`\n"
+    "- [ ] 3. <à faire> — sortie : <…>\n"
+    "\n"
+    "Une petite correction est un parcours d'une étape. Savoir-faire : `parcours`. "
+    "Ce rappel ne revient pas dans cette session.\n")
 
 MSG_B1 = (
     "attente : tu as modifié du code ({}) sans mettre `{ou_todo}` à jour. Ce fichier est ce que le commanditaire retrouve quand il n'est pas là. Ce n'est PAS un moyen de ne pas lui demander : il est souvent disponible, et une question rangée sans être posée dort des jours.\n"

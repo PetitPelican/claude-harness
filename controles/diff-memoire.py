@@ -29,7 +29,11 @@ import json, os, pathlib, shutil, subprocess, sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import temoins
 
-S   = pathlib.Path(sys.argv[1])/"memoire"
+# ABSOLU : le banc passe `/tmp/controles-harnais` tel quel ; sous Windows ce chemin n'a
+# pas de lecteur, le masque cherchait `\tmp\…` et le résolveur rendait `C:\tmp\…` —
+# huit cas sur dix en écart, mesuré le 22/12/2026. Lancé depuis Bash, le chemin était
+# converti, et le contrôle passait seul.
+S   = pathlib.Path(os.path.abspath(sys.argv[1]))/"memoire"
 RS  = os.environ.get("HARNAIS_BIN") or str(pathlib.Path.home()/"Agentic/claude-harnais/bin/harnais")
 # Le programme comparé doit avoir DÉMARRÉ avant qu'on juge quoi que ce soit :
 # un lanceur mort rend une sortie qu'on confondrait avec un verdict (23/09/2026).
@@ -47,9 +51,11 @@ def ecrire(p, t):
 def git(d, *a):
     return subprocess.run(["git", "-C", str(d)] + list(a), capture_output=True, text=True)
 
+efface = temoins.efface   # Windows : voir temoins.efface
+
 def depot(nom, avec_git=True):
     d = S/nom
-    shutil.rmtree(d, ignore_errors=True); d.mkdir(parents=True)
+    efface(d); d.mkdir(parents=True)
     if avec_git:
         git(d, "init", "-q", "-b", "main")
         git(d, "config", "user.name", "M"); git(d, "config", "user.email", "m@x")
@@ -92,7 +98,7 @@ def monte():
     d = depot("worktree-source")
     ecrire(d/".fact/base.md", BASE); ecrire(d/".mind/state.md", ETAT); commit(d)
     wt = S/"worktree-arbre"
-    shutil.rmtree(wt, ignore_errors=True)
+    efface(wt)
     git(d, "worktree", "add", "-q", "-b", "essai", str(wt))
     cas["arbre de travail"] = wt
 
@@ -159,7 +165,27 @@ if GEL:
     print("témoin figé :", f)
     sys.exit(0)
 
-ecarts, ligne = temoins.compare("memoire", produit, MASQUE)
+# SOUS WINDOWS, LE RÉSOLVEUR REND DES CHEMINS NATIFS : `C:\…\memoire\deportee\…`.
+# Le masque textuel ne les voit pas — il agit sur le JSON, où chaque barre
+# inverse est doublée — et la queue du chemin garde ses barres inverses là où
+# le témoin porte des barres obliques. Mesuré le 20/12/2026 : dix cas sur dix
+# en écart pour cette seule raison. On remet donc à leur forme neutre les
+# SEULES valeurs qui commencent par le bac (casse comprise selon le système),
+# et seulement leur queue : un chemin qui sortirait du bac reste tel quel, et
+# reste un écart. Sous macOS et Linux, `os.sep` vaut `/` et rien ne change.
+def neutre(v):
+    if isinstance(v, str):
+        for racine, jeton in MASQUE:
+            if os.path.normcase(v).startswith(os.path.normcase(racine)):
+                return jeton + v[len(racine):].replace(os.sep, "/")
+        return v
+    if isinstance(v, list):
+        return [neutre(x) for x in v]
+    if isinstance(v, dict):
+        return {k: neutre(x) for k, x in v.items()}
+    return v
+
+ecarts, ligne = temoins.compare("memoire", {n: neutre(v) for n, v in produit.items()}, MASQUE)
 ecarts = alertes + ecarts
 print("%s · %d formes, %d résolutions non nulles" % (ligne, len(CAS), non_nuls))
 print()

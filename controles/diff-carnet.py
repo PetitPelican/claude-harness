@@ -106,7 +106,7 @@ ENTREES = [
 AGENTS = ["Alpha QA", "Alpha PO", "Alpha OPS", "CTO"]   # CTO n'a AUCUN fichier
 
 def monte(d):
-    shutil.rmtree(d, ignore_errors=True)
+    temoins.efface(d)
     (d/".etat").mkdir(parents=True)
     ids = {}
     for agent, h, issue, niveau, titre, extra in ENTREES:

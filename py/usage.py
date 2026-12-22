@@ -73,7 +73,7 @@ def _est_memory(nom):
 def _stem(chemin):
     """`Path::file_stem` : le nom de fichier sans sa dernière extension. Un nom
     qui ne commence que par son point (`.md`) reste entier."""
-    nom = chemin.rsplit("/", 1)[-1]
+    nom = chemin.replace("\\", "/").rsplit("/", 1)[-1]
     i = nom.rfind(".")
     if i <= 0:
         return nom
@@ -185,7 +185,12 @@ def chemin_lu(d):
 
 def est_une_note(chemin):
     """Est-ce une NOTE de mémoire ? `MEMORY.md` est l'index, pas une note : le lire
-    ne prouve rien sur les notes."""
+    ne prouve rien sur les notes.
+
+    LES DEUX SÉPARATEURS (21/12/2026) : sous Windows le chemin lu arrive en
+    forme native, à barres inverses. Ne reconnaître que `/` laissait presque
+    toutes les lectures de notes de ce système sans compte."""
+    chemin = chemin.replace("\\", "/")
     if MARQUE not in chemin or SOUS not in chemin or not chemin.endswith(".md"):
         return False
     return not _est_memory(_stem(chemin))
@@ -268,12 +273,46 @@ def note_l_usage(fichier, nom, session, aujourdhui):
     return os.path.exists(fichier)
 
 
+def lecture_d_un_fait(entree):
+    """LOT 3.3 : la lecture d'une fiche de faits. Vrai si c'en est une (la
+    péremption est alors dite, si elle échoit) ; faux sinon, et le reste du
+    crochet suit son cours."""
+    import json
+    try:
+        d = json.loads(entree, parse_constant=_refuse)
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(d, dict) or d.get("tool_name") != "Read":
+        return False
+    chemin = chemin_lu(d)
+    import faits
+    if not faits.est_une_fiche(chemin):
+        return False
+    s = d.get("session_id")
+    # LOT 3.4 : chaque ouverture d'une fiche est comptée, périmée ou non.
+    import os
+    if os.path.isfile(chemin):
+        faits.note_la_lecture(chemin, faits._agent())
+    m = faits.dit_a_la_lecture(chemin, s if isinstance(s, str) else "")
+    if m:
+        import sys
+        sys.stdout.write(json.dumps({"hookSpecificOutput": {
+            "hookEventName": "PostToolUse", "additionalContext": m}}, ensure_ascii=False) + "\n")
+    return True
+
+
 def main(entree):
+    # LOT 3.3 : une fiche de faits ouverte. Le chemin vit dans un dossier
+    # `fact` : sans ce mot dans le texte brut, rien à faire, sans import.
+    if "fact" in entree and lecture_d_un_fait(entree):
+        return
     # LE CHEMIN « RIEN À FAIRE », SANS IMPORT : ni une note de mémoire ni un
     # appel qui en nomme une ne peut se passer de `.claude/projects/` dans son
     # texte. Une échappation JSON (`\uXXXX`, `\/`) pourrait le déguiser : on
     # envoie alors au chemin complet. Aucun cas que le Rust attrape n'y échappe.
-    if ".claude/projects/" not in entree and "\\u" not in entree and "\\/" not in entree:
+    # Sous Windows le chemin natif s'écrit `.claude\\projects\\` dans le JSON.
+    if (".claude/projects/" not in entree and ".claude\\\\projects\\\\" not in entree
+            and "\\u" not in entree and "\\/" not in entree):
         return
     import json
     try:

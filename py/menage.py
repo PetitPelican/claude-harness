@@ -200,7 +200,11 @@ def poids(chemin, vus):
             if stat.S_ISDIR(m.st_mode):
                 pile.append(p)
                 continue
-            if os.name == "posix" and m.st_nlink > 1:
+            # SUR TOUT SYSTÈME, pas seulement POSIX (21/12/2026) : Python rend
+            # sous Windows un `st_ino` et un `st_nlink` justes, et le même
+            # fichier relié deux fois y comptait double. Un `st_ino` nul (un
+            # système de fichiers qui n'en a pas) ne dit rien : on compte.
+            if m.st_nlink > 1 and m.st_ino:
                 cle = (m.st_dev, m.st_ino)
                 if cle in vus:
                     continue

@@ -55,6 +55,7 @@ TABLE = {
     "ouverture":     ("ouverture", "main", "stdin"),
     "questions":     ("questions", "main", "stdin"),
     "envoi":         ("envoi", "main", "stdin"),
+    "rafale":        ("rafale", "main", "stdin"),
     "blocage":       ("blocage", "main", "stdin"),
     "droits":        ("droits", "main", "stdin"),
     "carnet":        ("carnet", "main", "args"),
@@ -66,6 +67,7 @@ TABLE = {
     "parcours":      ("parcours", "main", "code"),
     "curateur":      ("curateur", "main", "code"),
     "relecture":     ("relecture", "main", "args"),
+    "relis":         ("relecture", "relis", "code"),
     "diagnostic":    ("diagnostic", "main", "args"),
     "adopte":        ("adopte", "main", "code"),
     "menage":        ("menage", "main", "code"),
@@ -77,6 +79,14 @@ TABLE = {
     "demenage":      ("demenage", "main", "code"),
     "bascule":       ("bascule", "main", "code"),
     "versions":      ("versions", "main", "code"),
+    "mesure":        ("mesure", "main", "code"),
+    "demandes":      ("demandes", "main", "code"),
+    "savoir-faire":  ("savoir_faire", "main", "code"),
+    "faits":         ("faits", "main", "code"),
+    "etat":          ("etat", "main", "code"),
+    "decisions":     ("decisions", "main", "code"),
+    "leurre":        ("leurre", "main", "code"),
+    "catalogue":     ("catalogue", "main", "code"),
     "aligne":        ("aligne", "main", "code"),
     "outils":        ("outils", "main", "code"),
     "repetitions":   ("repetitions", "main", "code"),
@@ -96,6 +106,20 @@ POSER LE HARNAIS SUR UN PROJET — le seul geste à connaître pour démarrer :
   demenage     passe une équipe `brain/` à « un dossier par agent » (code et mémoire)
                à blanc par défaut · `--apply --agents-arretes`
   equipe-vue   l'état de tous les projets d'un atelier — terminal ou `--html`
+  mesure       les chiffres du parc, agent par agent : versions, battement des crochets,
+               renvois par garde, mémoire, savoir-faire, parcours · `--json` (0.21.0)
+  savoir-faire chaque savoir-faire d'un agent : appels, occasions, réflexe ; utilisé,
+               oublié ou sans occasion · `--jours 60` `--json` (0.21.0)
+  demandes     les mots que l'humain a tapés dans ce projet, tous agents, le plus récent
+               d'abord : la demande d'origine à citer · `--cherche` `--jours` `--json` (0.21.0)
+  faits vides  les fiches de faits jamais remplies (gabarits d'adoption, vides) · à blanc
+  etat range   l'état au-delà de 40 lignes : ses dernières sections en archive · à blanc
+  decisions range  les décisions de plus de 90 jours en archive par année, l'index reste · à blanc
+               par défaut · `--go --agents-arretes --projet P` les retire (0.21.0)
+  catalogue    les commandes et les savoir-faire de ce paquet, tirés de l'aide et des
+               `SKILL.md` — `--json` pour HUD (0.21.2)
+  leurre       joue chaque garde sur un cas piégé (refusé) et un cas légitime (passe), par
+               la commande que ses crochets déclarent · `--paquet R` pour une version installée
   equipe       passe un projet en équipe, ou lui ajoute un agent
                `--agents A,B` · à blanc par défaut · `--apply`
   atelier-monte  la méthode à la racine, puis le poste du CTO et son harnais
@@ -132,7 +156,7 @@ POSER LE HARNAIS SUR UN PROJET — le seul geste à connaître pour démarrer :
                transcription (ce que l'humain a tapé ou répondu aux boutons) ; journalisé
 
 APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
-  usage        PostToolUse/Read — note qu'une note de mémoire a servi
+  usage        PostToolUse/Read — note qu'une note de mémoire a servi ; dit la péremption d'un fait ouvert
   refus-auto   PermissionDenied — note qu'un geste a été refusé par le mode auto
   journal      PostToolUse/Bash — écrit ce qui a été commité
   attente   Stop — ce qui attend le commanditaire, et les gardes
@@ -143,13 +167,15 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
   carnet    lecture du carnet d'équipe (JSON, pour comparer)
   equipe-amorce  crée le carnet d'équipe — appelé UNE fois, à la conversion
   garde-commande PreToolUse/Bash, PowerShell — UN Python pour les gardes des commandes :
-               mind-guard, production, coffre, consignes, contournement, envoi, dans
-               cet ordre ;
+               mind-guard, production, coffre, consignes, contournement, rafale,
+               envoi, dans cet ordre ;
                le premier refus l'emporte ; refuse lui-même au-delà de 20 s (0.19.22)
   mind-guard PreToolUse/Bash — garde les faits du projet et la déclaration d'état
   consignes  PreToolUse — seuls le CTO, Harness et Archi écrivent un CLAUDE.md (14/10, 18/11)
   contournement PreToolUse/Bash, PowerShell, Edit, Write — pas d'essai affaibli, de
                vérification sautée ou maquillée, d'erreur avalée (0.20.7)
+  rafale       PreToolUse/Bash, PowerShell — pas de copie git allégée (--filter), pas de
+               retour de l'entretien automatique de git sur le poste (0.21.1)
   production PreToolUse/Bash — rien ne part en Production sans laissez-passer (0.19)
   coffre       PreToolUse/Bash, Read, Grep — aucun outil n'affiche une valeur de secret (0.19.1)
   coffre-temoin PostToolUse — une clé passée en clair se signale : à refaire (0.19.1)
@@ -167,10 +193,12 @@ APPELÉES PAR LE HARNAIS (chacune lit sa charge JSON sur l'entrée standard) :
                nommé par HARNAIS_GUICHET, s'il veille (0.20.5)
   versions   la version du harnais chargée par chaque agent à son démarrage
   relecture    lance le juge sur les demandes en attente
+  relis        [--base REF] [-- CHEMIN…] — relecture du code à contexte neuf : le contrôle
+               de l'étape « Contre-expertise » des parcours de code (0 = CONFIRME)
   diagnostic   ce que je trouve, ce que je ne trouve pas, et par quel shell
   carnet-essai un banc du carnet, pour les contrôles
   todo-blocs   les blocs du todo tels que la fin de tour les lit (JSON)
-  parcours     [range [TODO] [--go]] — l'étape en cours du parcours de la todo ; `range` sort
+  parcours     [range [TODO] [--go] | etat [DOSSIER] [--json]] — l'étape en cours du parcours de la todo ; `range` sort
                les tâches faites et un parcours fini vers todo-fait.md (à blanc par défaut)
 """
 
@@ -229,6 +257,29 @@ def main(argv):
         sys.stderr.write("harnais : sous-commande inconnue « %s »\n" % sous)
         return 0
     nom_module, nom_fonction, facon = cible
+    if facon not in ("stdin", "stdin-code"):
+        return _joue(sous, nom_module, nom_fonction, facon, argv)
+    # UN CROCHET LAISSE SON BATTEMENT (21/12/2026) : quand il a tourné, combien
+    # de temps, comment il est sorti, où il a planté. Voir `battement.py`.
+    import time
+    debut = time.time()
+    code = 1
+    try:
+        code = _joue(sous, nom_module, nom_fonction, facon, argv)
+        return code
+    except SystemExit as e:
+        code = e.code if isinstance(e.code, int) else (0 if e.code is None else 1)
+        raise
+    finally:
+        import battement
+        battement.note(sous, debut, time.time(), code, _ERREUR[0])
+
+
+# La dernière erreur interne d'un crochet, pour son battement.
+_ERREUR = [None]
+
+
+def _joue(sous, nom_module, nom_fonction, facon, argv):
     # Le dossier de ce fichier est déjà en tête de sys.path (c'est le script) :
     # `import usage` trouve py/usage.py, sans paquet ni installation.
     try:
@@ -252,14 +303,22 @@ def main(argv):
     except SystemExit:
         raise
     except Exception as e:      # noqa — un hook ne doit jamais mourir en silence
-        # Ni muet (un garde qui plante ressemble à un garde qui laisse passer),
-        # ni bloquant (code 1 : l'erreur se voit, la commande de l'agent passe).
+        # Jamais muet (un garde qui plante ressemble à un garde qui laisse passer).
+        # UNE GARDE QUI REFUSE ET QUI PLANTE REFUSE (audits du CTO et d'Archi,
+        # 22/12/2026) : code 2, le geste ne part pas, l'erreur est dite. Avant, code
+        # 1 : le geste passait sans jugement, et une entrée qui faisait planter une
+        # garde ouvrait le passage. Les autres crochets gardent le code 1.
         import traceback
         ou = traceback.extract_tb(e.__traceback__)[-1]
+        _ERREUR[0] = "%s: %s (%s:%s)" % (type(e).__name__, str(e)[:200],
+                                         ou.filename.replace("\\", "/").rsplit("/", 1)[-1],
+                                         ou.lineno)
         sys.stderr.write("harnais : erreur interne dans « %s » — %s: %s (%s:%s). "
-                         "Le garde n'a pas jugé.\n" % (sous, type(e).__name__, e,
-                                                      ou.filename.rsplit("/", 1)[-1], ou.lineno))
-        return 1
+                         "Le garde n'a pas jugé.%s\n" % (
+                             sous, type(e).__name__, e, ou.filename.rsplit("/", 1)[-1], ou.lineno,
+                             " Le geste est refusé par précaution : dis-le à l'humain."
+                             if sous in _REFUSE else ""))
+        return 2 if sous in _REFUSE else 1
     return rendu if (facon in ("code", "stdin-code") and isinstance(rendu, int)) else 0
 
 
